@@ -1,0 +1,33 @@
+<resources>
+    <string name="app_name">Balap Malam</string>
+    <string name="title_garage">GARASI</string>
+    <string name="title_workshop">BENGKEL UPGRADE</string>
+    <string name="btn_race">GAS BALAP!</string>
+    <string name="btn_upgrade">BENGKEL</string>
+    <string name="btn_buy">BELI</string>
+    <string name="btn_use">PAKAI</string>
+    <string name="btn_equipped">DIPAKAI</string>
+    <string name="btn_locked">TERKUNCI</string>
+    <string name="btn_race_again">BALAP LAGI</string>
+    <string name="btn_back_garage">GARASI</string>
+    <string name="btn_gas">GAS</string>
+    <string name="btn_shift">OPER GIGI</string>
+    <string name="btn_nitro">NITRO</string>
+    <string name="label_opponent">Lawan</string>
+    <string name="label_coin_unit">Koin</string>
+    <string name="label_top_speed">Top Speed</string>
+    <string name="label_accel">Akselerasi</string>
+    <string name="label_power">Tenaga</string>
+    <string name="label_engine_spec">Spek Mesin</string>
+    <string name="label_best_time">Rekor 201m</string>
+    <string name="label_win">MENANG!</string>
+    <string name="label_lose">KALAH!</string>
+    <string name="label_false_start">FALSE START!</string>
+    <string name="label_false_start_desc">Gas kepagian sebelum lampu hijau! Tahan dulu pas merah-kuning.</string>
+    <string name="cd_prev_bike">Motor sebelumnya</string>
+    <string name="cd_next_bike">Motor berikutnya</string>
+    <string name="cd_mute_toggle">Suara</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_lock">Terkunci</string>
+    <string name="cd_coin">Koin</string>
+</resources>

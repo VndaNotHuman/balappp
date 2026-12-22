@@ -1,0 +1,6 @@
+{
+  "name": "Balap Malam",
+  "description": "Game drag race motor 201 meter offline bergaya jalanan malam Indonesia dengan garasi 8 motor, upgrade lengkap, dan grafis Canvas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
