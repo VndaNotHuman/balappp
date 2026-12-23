@@ -38,8 +38,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalPolice
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SlowMotionVideo
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbCloudy
@@ -121,11 +123,21 @@ fun RaceScreen(
     onActivateNitro: () -> Unit,
     onTriggerPoliceChase: () -> Unit,
     onSwitchPoliceLane: (Int) -> Unit,
+    onStartReplay: () -> Unit,
+    onSetReplaySpeed: (Float) -> Unit,
+    onToggleReplayPause: () -> Unit,
+    onCloseReplay: () -> Unit,
     onRaceAgain: () -> Unit,
     onBackToGarage: () -> Unit,
     onToggleMute: () -> Unit,
 ) {
-    BackHandler { onBackToGarage() }
+    BackHandler {
+        if (snapshot.phase == RacePhase.REPLAY) {
+            onCloseReplay()
+        } else {
+            onBackToGarage()
+        }
+    }
 
     // Start/stop live AudioTrack engine sound cleanly with this screen
     DisposableEffect(Unit) {
@@ -155,6 +167,7 @@ fun RaceScreen(
         snapshot.phase == RacePhase.COUNTDOWN_YELLOW_2
     val isRacing = snapshot.phase == RacePhase.RACING
     val isPoliceChase = snapshot.phase == RacePhase.POLICE_CHASE
+    val isReplay = snapshot.phase == RacePhase.REPLAY
     val isEnd = snapshot.phase == RacePhase.FINISHED ||
         snapshot.phase == RacePhase.FALSE_START ||
         snapshot.phase == RacePhase.ENGINE_BLOWN
@@ -214,22 +227,47 @@ fun RaceScreen(
                 }
 
                 // Compact Weather & Engine Temp indicators during active race/countdown
-                if (!isPoliceChase && snapshot.phase != RacePhase.INTRO) {
+                if (!isPoliceChase && !isReplay && snapshot.phase != RacePhase.INTRO) {
                     WeatherChip(weather = snapshot.weather)
                     EngineTempChip(tempC = snapshot.player.engineTempC)
+                }
+                if (isReplay) {
+                    Surface(
+                        color = NitroCyan.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.border(1.dp, NitroCyan, RoundedCornerShape(8.dp)),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Icon(Icons.Default.SlowMotionVideo, contentDescription = null, tint = NitroCyan, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "REPLAY ${snapshot.replaySpeed}x",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = NitroCyan,
+                            )
+                        }
+                    }
                 }
 
                 // Crisp big timer directly over sky
                 Text(
-                    text = if (isPoliceChase && policeChase != null) {
-                        "%.1fs".format(policeChase.timeRemainingSec.coerceAtLeast(0f))
-                    } else {
-                        "%.3f".format(snapshot.raceTimeSec)
+                    text = when {
+                        isPoliceChase && policeChase != null -> "%.1fs".format(policeChase.timeRemainingSec.coerceAtLeast(0f))
+                        isReplay -> "%.2fs".format(snapshot.replayTimeSec.coerceAtLeast(0f))
+                        else -> "%.3f".format(snapshot.raceTimeSec)
                     },
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Black,
                     fontSize = 22.sp,
-                    color = if (isPoliceChase) SodiumAmber else Color.White,
+                    color = when {
+                        isPoliceChase -> SodiumAmber
+                        isReplay -> NitroCyan
+                        else -> Color.White
+                    },
                     letterSpacing = 0.5.sp,
                     modifier = Modifier
                         .background(Color(0x88090D16), RoundedCornerShape(10.dp))
@@ -291,7 +329,7 @@ fun RaceScreen(
 
             // ── SINGLE CLEAN FEEDBACK PILL ──
             AnimatedVisibility(
-                visible = snapshot.feedback != null && !isCountdown && !isEnd && snapshot.phase != RacePhase.INTRO,
+                visible = snapshot.feedback != null && !isCountdown && !isEnd && !isReplay && snapshot.phase != RacePhase.INTRO,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
@@ -540,8 +578,147 @@ fun RaceScreen(
                 }
             }
 
+            // ── REPLAY SLOW-MOTION OVERLAY & CONTROLS ──
+            val replayRec = snapshot.replayRecording
+            if (isReplay && replayRec != null) {
+                if (replayRec.autoSlowFinish) {
+                    Surface(
+                        color = Color(0xDD1A1000),
+                        shape = RoundedCornerShape(99.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 56.dp)
+                            .border(1.5.dp, CoinGold, RoundedCornerShape(99.dp)),
+                    ) {
+                        Text(
+                            text = "PHOTO FINISH! Selisih %.3f dtk".format(replayRec.marginSec),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = CoinGold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                val progress = if (replayRec.durationSec > 0f) {
+                    (snapshot.replayTimeSec / replayRec.durationSec).coerceIn(0f, 1f)
+                } else 0f
+
+                Surface(
+                    color = Color(0xE80B101D),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(0.94f)
+                        .border(1.5.dp, NitroCyan.copy(alpha = 0.7f), RoundedCornerShape(16.dp)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        // Sleek timeline progress bar
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "%.2fs".format(snapshot.replayTimeSec.coerceAtLeast(0f)),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = NitroCyan,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(Color(0xFF1E293B)),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(progress)
+                                        .height(7.dp)
+                                        .background(NitroCyan),
+                                )
+                            }
+                            Text(
+                                text = "%.2fs".format(replayRec.durationSec.coerceAtLeast(0f)),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = TextSecondary,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                IconButton(
+                                    onClick = onToggleReplayPause,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(NitroCyan)
+                                        .testTag("replay_pause_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (snapshot.replayPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                        contentDescription = if (snapshot.replayPaused) "Lanjut" else "Jeda",
+                                        tint = Color(0xFF001C26),
+                                    )
+                                }
+
+                                val speeds = listOf(0.35f to "0.35×", 0.5f to "0.5×", 1f to "1×")
+                                speeds.forEach { (spd, label) ->
+                                    val active = abs(snapshot.replaySpeed - spd) < 0.05f
+                                    Surface(
+                                        color = if (active) SodiumAmber else Color(0xFF182235),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .height(36.dp)
+                                            .border(1.dp, if (active) SodiumAmber else NightBorder, RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onSetReplaySpeed(spd) }
+                                            .testTag("replay_speed_$label"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = if (active) Color(0xFF1A1000) else Color.White,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = onCloseReplay,
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .testTag("replay_close_button"),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = RedlineCrimson,
+                                    contentColor = Color.White,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("TUTUP", fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
             // ── BOTTOM HUD: Big Arc RPM Gauge + Speed + Gear (Left) | Clean Ergonomic Controls (Right) ──
-            if (!isEnd && !isPoliceChase && snapshot.phase != RacePhase.INTRO) {
+            if (!isEnd && !isPoliceChase && !isReplay && snapshot.phase != RacePhase.INTRO) {
                 Row(
                     modifier = Modifier.align(Alignment.BottomStart),
                     verticalAlignment = Alignment.Bottom,
@@ -813,6 +990,7 @@ fun RaceScreen(
             if (snapshot.phase == RacePhase.INTRO) {
                 val canChangeDistance = snapshot.mode == RaceMode.QUICK_RACE ||
                     snapshot.mode == RaceMode.OFFICIAL_DRAG ||
+                    snapshot.mode == RaceMode.FFA_CLASS ||
                     snapshot.mode == RaceMode.GHOST
                 val canBet = snapshot.mode == RaceMode.QUICK_RACE || snapshot.mode == RaceMode.OFFICIAL_DRAG
                 val canPickWeather = snapshot.mode != RaceMode.CAREER
@@ -841,6 +1019,8 @@ fun RaceScreen(
                                 RaceMode.CAREER -> "KARIR BAB ${snapshot.careerStage?.chapter ?: 1}"
                                 RaceMode.TOURNAMENT -> TournamentHelper.roundNames.getOrElse(snapshot.tournamentRoundIndex ?: 0) { "TURNAMEN" }.uppercase()
                                 RaceMode.GHOST -> "LAWAN GHOST"
+                                RaceMode.FFA_CLASS -> "KELAS FFA • BEBAS"
+                                RaceMode.TEAM_2V2 -> "TIM 2v2 • RACE ${(snapshot.teamMatchState?.currentRaceIndex ?: 0) + 1}/2"
                             }
                             Surface(
                                 color = NitroCyan.copy(alpha = 0.2f),
@@ -883,6 +1063,20 @@ fun RaceScreen(
                                 textAlign = TextAlign.Center,
                             )
                         }
+                        // Player loadout summary (swap / fuel / condition / jockey)
+                        val pSwap = snapshot.swappedEngineBike
+                        val pName = if (pSwap != null) "${snapshot.playerBike.shortName} Swap ${pSwap.swapCode}" else snapshot.playerBike.shortName
+                        val pJockey = snapshot.activeJockey
+                        Text(
+                            text = "Kamu: $pName • ${snapshot.fuelType.shortLabel} • ${snapshot.playerCondition.label}" +
+                                (if (pJockey != null) " • ${pJockey.name} (${pJockey.weightKg}kg)" else ""),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NitroCyan,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Spacer(Modifier.height(3.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1311,6 +1505,59 @@ fun RaceScreen(
                             }
                         }
 
+                        // 2v2 Team Match Standings card
+                        val teamMatch = result.teamMatchState
+                        if (teamMatch != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                color = Color(0xFF101B2E),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, NitroCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "KLASEMEN TIM 2v2",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = NitroCyan,
+                                        )
+                                        Text(
+                                            text = "${teamMatch.playerTeamScore} - ${teamMatch.enemyTeamScore}",
+                                            fontSize = 13.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Black,
+                                            color = if (teamMatch.playerTeamWon) TachGreen else RedlineCrimson,
+                                        )
+                                    }
+                                    teamMatch.legs.forEach { leg ->
+                                        Text(
+                                            text = "Race ${leg.raceNumber}: Kamu P${leg.playerPos} & ${teamMatch.teammateName} P${leg.teammatePos} (${leg.playerTeamPts} pts) vs Lawan (${leg.enemyTeamPts} pts)",
+                                            fontSize = 9.5.sp,
+                                            color = Color.White.copy(alpha = 0.88f),
+                                        )
+                                    }
+                                    if (teamMatch.isSeriesFinished) {
+                                        Text(
+                                            text = if (teamMatch.playerTeamWon) "TIM KAMU JUARA SERI! (+1.800 Koin)" else "TIM KAMU KALAH SERI",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = if (teamMatch.playerTeamWon) CoinGold else RedlineCrimson,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (result.policeTriggeredAfterFinish) {
                             Spacer(Modifier.height(10.dp))
                             Surface(
@@ -1379,6 +1626,26 @@ fun RaceScreen(
                                 }
                             }
                         } else {
+                            if (result.hasReplay) {
+                                OutlinedButton(
+                                    onClick = onStartReplay,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(42.dp)
+                                        .testTag("result_replay_button"),
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(Icons.Default.SlowMotionVideo, contentDescription = null, tint = NitroCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (result.replayAutoSlow) "NONTON REPLAY (PHOTO FINISH!)" else "NONTON REPLAY",
+                                        color = NitroCyan,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1398,6 +1665,7 @@ fun RaceScreen(
                                     )
                                 }
 
+                                val nextTeamLegPending = result.teamMatchState?.isSeriesFinished == false
                                 Button(
                                     onClick = onRaceAgain,
                                     modifier = Modifier
@@ -1405,7 +1673,7 @@ fun RaceScreen(
                                         .height(48.dp)
                                         .testTag("result_retry_button"),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = SodiumAmber,
+                                        containerColor = if (nextTeamLegPending) TachGreen else SodiumAmber,
                                         contentColor = Color(0xFF1A1000),
                                     ),
                                     shape = RoundedCornerShape(12.dp),
@@ -1413,8 +1681,9 @@ fun RaceScreen(
                                     Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(5.dp))
                                     Text(
-                                        text = when (snapshot.mode) {
-                                            RaceMode.TOURNAMENT -> "KE BRACKET"
+                                        text = when {
+                                            nextTeamLegPending -> "RACE 2"
+                                            snapshot.mode == RaceMode.TOURNAMENT -> "KE BRACKET"
                                             else -> stringResource(R.string.btn_race_again)
                                         },
                                         fontWeight = FontWeight.Black,

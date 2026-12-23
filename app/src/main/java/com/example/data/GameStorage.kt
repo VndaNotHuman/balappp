@@ -43,6 +43,27 @@ data class SavedProgress(
     val bestTimesByBikeAndDistance: Map<String, Float> = emptyMap(),
     /** Key format: "${bikeId}|${distanceKey}" -> best GhostRecording */
     val ghostByBikeAndDistance: Map<String, GhostRecording> = emptyMap(),
+    /** Swap engine mapping: chassisBikeId -> donorBikeId */
+    val swappedEngineByBike: Map<String, String> = emptyMap(),
+    /** Condition mapping: bikeId -> SEHAT / LUMAYAN / RONGSOK */
+    val conditionByBike: Map<String, BikeCondition> = emptyMap(),
+    /** Fuel equipped per bike */
+    val equippedFuelByBike: Map<String, FuelType> = emptyMap(),
+    /** Remaining race packs per paid FuelType key */
+    val fuelRacesRemaining: Map<String, Int> = emptyMap(),
+    /** Dynamic used market listings (refreshed after every race) */
+    val usedMarketListings: List<UsedBikeListing> = emptyList(),
+    /** Team & staff */
+    val teamName: String = "Tim Malam",
+    val ownedMechanicIds: Set<String> = setOf("mech_default"),
+    val selectedMechanicId: String = "mech_default",
+    val ownedJockeyIds: Set<String> = setOf("j_default"),
+    val selectedJockeyId: String = "j_default",
+    val selectedSponsorId: String = "sp_warkop",
+    /** Daily missions */
+    val dailyMissionDayKey: Int = 0,
+    val dailyMissionProgress: Map<String, Int> = emptyMap(),
+    val dailyMissionClaimedIds: Set<String> = emptySet(),
     /** Career progression: highest unlocked chapter (1..4) and cleared stage IDs */
     val careerUnlockedChapter: Int = 1,
     val careerClearedStageIds: Set<String> = emptySet(),
@@ -62,6 +83,32 @@ data class SavedProgress(
     fun tuningOf(bikeId: String): BikeTuning = tuningByBike[bikeId] ?: BikeTuning.DEFAULT
 
     fun customOf(bikeId: String): BikeCustomization = customByBike[bikeId] ?: BikeCustomization()
+
+    fun swappedEngineIdOf(bikeId: String): String? =
+        swappedEngineByBike[bikeId]?.takeIf { it.isNotBlank() && it != bikeId }
+
+    fun swappedEngineBikeOf(bikeId: String): BikeDefinition? =
+        swappedEngineIdOf(bikeId)?.let { BikeCatalog.byId(it) }
+
+    fun conditionOf(bikeId: String): BikeCondition =
+        conditionByBike[bikeId] ?: BikeCondition.SEHAT
+
+    fun fuelStockOf(fuel: FuelType): Int =
+        if (fuel.isFree) 999 else (fuelRacesRemaining[fuel.key] ?: 0).coerceAtLeast(0)
+
+    fun equippedFuelOf(bikeId: String): FuelType {
+        val chosen = equippedFuelByBike[bikeId] ?: FuelType.BENSIN
+        return if (chosen.isFree || fuelStockOf(chosen) > 0) chosen else FuelType.BENSIN
+    }
+
+    val activeMechanic: MechanicProfile
+        get() = MechanicCatalog.byId(selectedMechanicId)
+
+    val activeJockey: JockeyProfile
+        get() = JockeyCatalog.byId(selectedJockeyId)
+
+    val activeSponsor: SponsorProfile
+        get() = SponsorCatalog.byId(selectedSponsorId)
 
     fun hasWetTire(bikeId: String): Boolean = bikeId in unlockedWetTireBikes
 
@@ -104,14 +151,15 @@ class GameStorage(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): SavedProgress {
-        val raw = prefs.getString(KEY_SAVE, null) ?: return SavedProgress()
+        val raw = prefs.getString(KEY_SAVE, null) ?: return freshDefault()
         return runCatching {
             val json = JSONObject(raw)
-            val owned = mutableSetOf("beat_karbu")
+            val owned = mutableSetOf<String>()
             val ownedArr = json.optJSONArray("ownedBikeIds") ?: JSONArray()
             for (i in 0 until ownedArr.length()) {
                 owned.add(ownedArr.getString(i))
             }
+            if (owned.isEmpty()) owned.add("beat_karbu")
 
             val colors = mutableMapOf<String, Int>()
             json.optJSONObject("selectedColorByBike")?.let { obj ->
@@ -143,7 +191,7 @@ class GameStorage(context: Context) {
                         frontSprocket = t.optInt("front", 15).coerceIn(13, 17),
                         rearSprocket = t.optInt("rear", 39).coerceIn(34, 46),
                         tirePsi = t.optInt("psi", 29).coerceIn(22, 36),
-                        targetRpmLimit = t.optInt("rpmLimit", 13000).coerceIn(9000, 13000),
+                        targetRpmLimit = t.optInt("rpmLimit", 15000).coerceIn(9000, 15000),
                     )
                 }
             }
@@ -174,15 +222,84 @@ class GameStorage(context: Context) {
                 }
             }
 
+            val swapped = mutableMapOf<String, String>()
+            json.optJSONObject("swappedEngineByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    val donor = obj.optString(bikeId, "")
+                    if (donor.isNotBlank()) swapped[bikeId] = donor
+                }
+            }
+
+            val conditions = mutableMapOf<String, BikeCondition>()
+            json.optJSONObject("conditionByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    conditions[bikeId] = BikeCondition.fromKey(obj.optString(bikeId, "sehat"))
+                }
+            }
+
+            val equippedFuel = mutableMapOf<String, FuelType>()
+            json.optJSONObject("equippedFuelByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    equippedFuel[bikeId] = FuelType.fromKey(obj.optString(bikeId, "bensin"))
+                }
+            }
+
+            val fuelStock = mutableMapOf<String, Int>()
+            json.optJSONObject("fuelRacesRemaining")?.let { obj ->
+                for (fk in obj.keys()) fuelStock[fk] = obj.optInt(fk, 0).coerceAtLeast(0)
+            }
+
+            val marketList = mutableListOf<UsedBikeListing>()
+            json.optJSONArray("usedMarketListings")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    val bId = m.optString("bikeId", "")
+                    if (bId.isNotBlank()) {
+                        marketList.add(
+                            UsedBikeListing(
+                                id = m.optString("id", "used_$i"),
+                                bikeId = bId,
+                                condition = BikeCondition.fromKey(m.optString("condition", "lumayan")),
+                                colorIndex = m.optInt("colorIndex", 0),
+                                askPrice = m.optInt("askPrice", 800),
+                                note = m.optString("note", "Motor bekas pilihan"),
+                            )
+                        )
+                    }
+                }
+            }
+            if (marketList.isEmpty()) marketList.addAll(UsedMarketGenerator.generateListings())
+
+            val ownedMechs = mutableSetOf("mech_default")
+            json.optJSONArray("ownedMechanicIds")?.let { arr ->
+                for (i in 0 until arr.length()) ownedMechs.add(arr.getString(i))
+            }
+
+            val ownedJockeys = mutableSetOf("j_default")
+            json.optJSONArray("ownedJockeyIds")?.let { arr ->
+                for (i in 0 until arr.length()) ownedJockeys.add(arr.getString(i))
+            }
+
+            val todayKey = DailyMissionCatalog.currentDayKey()
+            val savedDay = json.optInt("dailyMissionDayKey", 0)
+            val missionProgress = mutableMapOf<String, Int>()
+            val missionClaimed = mutableSetOf<String>()
+            if (savedDay == todayKey) {
+                json.optJSONObject("dailyMissionProgress")?.let { obj ->
+                    for (mk in obj.keys()) missionProgress[mk] = obj.optInt(mk, 0).coerceAtLeast(0)
+                }
+                json.optJSONArray("dailyMissionClaimedIds")?.let { arr ->
+                    for (i in 0 until arr.length()) missionClaimed.add(arr.getString(i))
+                }
+            }
+
             val bestTimes = mutableMapOf<String, Float>()
-            // Migrate legacy single-distance records to 201m
             json.optJSONObject("bestTimesByBike")?.let { obj ->
                 for (bikeId in obj.keys()) {
                     val t = obj.optDouble(bikeId, -1.0).toFloat()
                     if (t > 0f) bestTimes[SavedProgress.recordKey(bikeId, RaceDistance.M201)] = t
                 }
             }
-            // Migrate existing 401m keys cleanly to 402m!
             json.optJSONObject("bestTimesByBikeAndDistance")?.let { obj ->
                 for (k in obj.keys()) {
                     val t = obj.optDouble(k, -1.0).toFloat()
@@ -243,7 +360,7 @@ class GameStorage(context: Context) {
             }
 
             val selectedId = json.optString("selectedBikeId", "beat_karbu").let {
-                if (it in owned) it else "beat_karbu"
+                if (it in owned) it else owned.first()
             }
             val selectedDist = RaceDistance.fromKey(json.optString("selectedDistanceKey", RaceDistance.M201.key)).key
             val weatherSel = WeatherSelection.fromKey(json.optString("weatherSelectionKey", WeatherSelection.RANDOM.key)).key
@@ -262,6 +379,20 @@ class GameStorage(context: Context) {
                 weatherSelectionKey = weatherSel,
                 bestTimesByBikeAndDistance = bestTimes,
                 ghostByBikeAndDistance = ghosts,
+                swappedEngineByBike = swapped,
+                conditionByBike = conditions,
+                equippedFuelByBike = equippedFuel,
+                fuelRacesRemaining = fuelStock,
+                usedMarketListings = marketList,
+                teamName = json.optString("teamName", "Tim Malam").ifBlank { "Tim Malam" }.take(16),
+                ownedMechanicIds = ownedMechs,
+                selectedMechanicId = json.optString("selectedMechanicId", "mech_default").let { if (it in ownedMechs) it else "mech_default" },
+                ownedJockeyIds = ownedJockeys,
+                selectedJockeyId = json.optString("selectedJockeyId", "j_default").let { if (it in ownedJockeys) it else "j_default" },
+                selectedSponsorId = json.optString("selectedSponsorId", "sp_warkop").ifBlank { "sp_warkop" },
+                dailyMissionDayKey = todayKey,
+                dailyMissionProgress = missionProgress,
+                dailyMissionClaimedIds = missionClaimed,
                 careerUnlockedChapter = json.optInt("careerUnlockedChapter", 1).coerceIn(1, 4),
                 careerClearedStageIds = careerCleared,
                 tournamentWins = json.optInt("tournamentWins", 0).coerceAtLeast(0),
@@ -270,8 +401,13 @@ class GameStorage(context: Context) {
                 losses = json.optInt("losses", 0).coerceAtLeast(0),
                 muted = json.optBoolean("muted", false),
             )
-        }.getOrDefault(SavedProgress())
+        }.getOrDefault(freshDefault())
     }
+
+    private fun freshDefault(): SavedProgress = SavedProgress(
+        usedMarketListings = UsedMarketGenerator.generateListings(),
+        dailyMissionDayKey = DailyMissionCatalog.currentDayKey(),
+    )
 
     fun save(progress: SavedProgress) {
         val json = JSONObject()
@@ -279,6 +415,11 @@ class GameStorage(context: Context) {
         json.put("selectedBikeId", progress.selectedBikeId)
         json.put("selectedDistanceKey", progress.selectedDistanceKey)
         json.put("weatherSelectionKey", progress.weatherSelectionKey)
+        json.put("teamName", progress.teamName)
+        json.put("selectedMechanicId", progress.selectedMechanicId)
+        json.put("selectedJockeyId", progress.selectedJockeyId)
+        json.put("selectedSponsorId", progress.selectedSponsorId)
+        json.put("dailyMissionDayKey", progress.dailyMissionDayKey)
         json.put("careerUnlockedChapter", progress.careerUnlockedChapter)
         json.put("tournamentWins", progress.tournamentWins)
         json.put("wins", progress.wins)
@@ -288,13 +429,43 @@ class GameStorage(context: Context) {
         json.put("ownedBikeIds", JSONArray().apply { progress.ownedBikeIds.forEach { put(it) } })
         json.put("unlockedWetTireBikes", JSONArray().apply { progress.unlockedWetTireBikes.forEach { put(it) } })
         json.put("careerClearedStageIds", JSONArray().apply { progress.careerClearedStageIds.forEach { put(it) } })
+        json.put("ownedMechanicIds", JSONArray().apply { progress.ownedMechanicIds.forEach { put(it) } })
+        json.put("ownedJockeyIds", JSONArray().apply { progress.ownedJockeyIds.forEach { put(it) } })
+        json.put("dailyMissionClaimedIds", JSONArray().apply { progress.dailyMissionClaimedIds.forEach { put(it) } })
 
         json.put("selectedColorByBike", JSONObject().apply {
             progress.selectedColorByBike.forEach { (k, v) -> put(k, v) }
         })
-
         json.put("equippedTireByBike", JSONObject().apply {
             progress.equippedTireByBike.forEach { (k, v) -> put(k, v.key) }
+        })
+        json.put("swappedEngineByBike", JSONObject().apply {
+            progress.swappedEngineByBike.forEach { (k, v) -> put(k, v) }
+        })
+        json.put("conditionByBike", JSONObject().apply {
+            progress.conditionByBike.forEach { (k, v) -> put(k, v.key) }
+        })
+        json.put("equippedFuelByBike", JSONObject().apply {
+            progress.equippedFuelByBike.forEach { (k, v) -> put(k, v.key) }
+        })
+        json.put("fuelRacesRemaining", JSONObject().apply {
+            progress.fuelRacesRemaining.forEach { (k, v) -> put(k, v) }
+        })
+        json.put("dailyMissionProgress", JSONObject().apply {
+            progress.dailyMissionProgress.forEach { (k, v) -> put(k, v) }
+        })
+
+        json.put("usedMarketListings", JSONArray().apply {
+            progress.usedMarketListings.forEach { item ->
+                put(JSONObject().apply {
+                    put("id", item.id)
+                    put("bikeId", item.bikeId)
+                    put("condition", item.condition.key)
+                    put("colorIndex", item.colorIndex)
+                    put("askPrice", item.askPrice)
+                    put("note", item.note)
+                })
+            }
         })
 
         json.put("upgradesByBike", JSONObject().apply {

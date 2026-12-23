@@ -35,6 +35,12 @@ enum class BikeBodyStyle {
     F1ZR,
     RX_KING,
     NSR_150,
+    SLEEP_MIO_200,
+    SLEEP_MIO_250,
+    SLEEP_BEAT_200,
+    SLEEP_JUPITER_200,
+    SLEEP_SATRIA_250,
+    SLEEP_FFA_300,
 }
 
 enum class RaceDistance(
@@ -216,8 +222,8 @@ data class BikeTuning(
     val rearSprocket: Int = 39,
     /** All bikes: 22 .. 36 PSI */
     val tirePsi: Int = 29,
-    /** Custom RPM rev limiter cap (clamped to unlocked ECU/CDI limit) */
-    val targetRpmLimit: Int = 13000,
+    /** Custom RPM rev limiter cap (clamped to unlocked ECU/CDI limit up to 15.000 RPM) */
+    val targetRpmLimit: Int = 15000,
 ) {
     companion object {
         val DEFAULT = BikeTuning()
@@ -266,7 +272,7 @@ enum class UpgradePart(
     KLEP("klep", "Klep", "Aliran plong & lebih tahan panas", 150, 0.85f, 0.036f, 0.60f, heatProtectionPerLevel = 0.055f),
     NOKEN_AS("noken_as", "Noken As", "Lift & durasi mantap di RPM tinggi", 170, 1.05f, 0.040f, 0.75f),
     KNALPOT("knalpot", "Knalpot", "Ubah knalpot jadi racing & titanium", 140, 0.75f, 0.034f, 0.55f),
-    KARBU_ECU("karbu_ecu", "ECU / CDI", "Naikkan limit RPM +1.000 per level", 180, 1.00f, 0.045f, 0.85f),
+    KARBU_ECU("karbu_ecu", "ECU / CDI", "Naikkan limit RPM hingga 15.000 RPM!", 180, 1.00f, 0.045f, 0.85f),
     BAN("ban", "Ban", "Ban makin lebar + sidewall racing", 130, 0.30f, 0.052f, 0.20f),
     CVT("cvt", "CVT & Velg", "Akselerasi matic + ubah velg racing", 190, 0.85f, 0.062f, 0.65f, maticOnly = true),
     GEAR_SET("gear_set", "Gear Set & Velg", "Rasio gigi rapat + ubah velg racing", 190, 1.15f, 0.060f, 0.70f, manualOnly = true),
@@ -309,8 +315,10 @@ data class BikeDefinition(
     val transmission: TransmissionType,
     val isInjection: Boolean,
     val isTwoStroke: Boolean = false,
+    val isSleepEngine: Boolean = false,
     val price: Int,
     val isTournamentReward: Boolean = false,
+    val shortSwapCode: String = "",
     val bodyStyle: BikeBodyStyle,
     val wheelStyle: WheelStyle,
     val baseTopSpeedKmh: Float,
@@ -325,6 +333,12 @@ data class BikeDefinition(
         get() = ((PI / 4.0) * stockBoreMm * stockBoreMm * strokeMm / 1000.0).roundToInt()
 
     val ccLabel: String get() = "${stockCc}cc"
+
+    val swapCode: String
+        get() = shortSwapCode.ifBlank { shortName.split(" ").firstOrNull() ?: shortName }
+
+    val isBebek: Boolean
+        get() = transmission == TransmissionType.BEBEK_MANUAL && !isSleepEngine
 }
 
 data class BikeVisualUpgrades(
@@ -332,6 +346,7 @@ data class BikeVisualUpgrades(
     val rimLevel: Int = 1,
     val tireLevel: Int = 1,
     val custom: BikeCustomization = BikeCustomization(),
+    val teamNameSticker: String = "",
 )
 
 data class BikeUpgradeState(
@@ -343,14 +358,21 @@ data class BikeUpgradeState(
     fun levelOf(part: UpgradePart): Int = (partLevels[part.key] ?: 1).coerceIn(1, 5)
 
     /**
-     * Exact RPM rev limit unlocked by ECU / CDI upgrade level:
-     * Lv 1 = 9.000 RPM, Lv 2 = 10.000, Lv 3 = 11.000, Lv 4 = 12.000, Lv 5 = 13.000 RPM
+     * Exact RPM rev limit unlocked by ECU / CDI upgrade level (buffed to 15.000 RPM max!):
+     * Lv 1 = 9.000, Lv 2 = 10.000, Lv 3 = 11.500, Lv 4 = 13.000, Lv 5 = 15.000 RPM
      */
-    fun rpmLimit(): Int = 8000 + levelOf(UpgradePart.KARBU_ECU) * 1000
+    fun rpmLimit(): Int = when (levelOf(UpgradePart.KARBU_ECU)) {
+        1 -> 9000
+        2 -> 10000
+        3 -> 11500
+        4 -> 13000
+        else -> 15000
+    }
 
     fun visualUpgradesFor(
         bike: BikeDefinition,
         custom: BikeCustomization = BikeCustomization(),
+        teamNameSticker: String = "",
     ): BikeVisualUpgrades {
         val rimPart = if (bike.transmission.isManual) UpgradePart.GEAR_SET else UpgradePart.CVT
         return BikeVisualUpgrades(
@@ -358,6 +380,7 @@ data class BikeUpgradeState(
             rimLevel = levelOf(rimPart),
             tireLevel = levelOf(UpgradePart.BAN),
             custom = custom,
+            teamNameSticker = teamNameSticker,
         )
     }
 
@@ -809,10 +832,187 @@ object BikeCatalog {
                 BikeColorOption("Hijau Neon", 0xFF16A34A, 0xFFE2E8F0),
             ),
         ),
+        // ── 6 NEW RANGKA REBAH / SLEEP ENGINE 200cc++ DRAG BIKES ──
+        BikeDefinition(
+            id = "sleep_mio_200",
+            name = "Mio Rangka Rebah 200cc",
+            shortName = "Mio Rebah 200",
+            shortSwapCode = "MR200",
+            stockBoreMm = 66.0f,
+            strokeMm = 58.5f, // ~200cc sleep engine
+            transmission = TransmissionType.MATIC,
+            isInjection = false,
+            isSleepEngine = true,
+            price = 19500,
+            bodyStyle = BikeBodyStyle.SLEEP_MIO_200,
+            wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 148f,
+            baseAccel = 1.92f,
+            basePowerHp = 27.0f,
+            baseWeightKg = 64f,
+            tagline = "Sleep engine 200cc ceper ekstrem! Khusus Drag Resmi/Turnamen/FFA.",
+            palette = listOf(
+                BikeColorOption("Biru Chrome", 0xFF0284C7, 0xFFFACC15),
+                BikeColorOption("Merah Metalik", 0xFFDC2626, 0xFFE2E8F0),
+                BikeColorOption("Ungu Stabilo", 0xFF9333EA, 0xFF00E5FF),
+                BikeColorOption("Hijau Ninja", 0xFF16A34A, 0xFFFDE047),
+            ),
+        ),
+        BikeDefinition(
+            id = "sleep_beat_200",
+            name = "Beat Karbu Rangka Rebah 200cc",
+            shortName = "Beat Rebah 200",
+            shortSwapCode = "BR200",
+            stockBoreMm = 66.0f,
+            strokeMm = 58.5f, // ~200cc
+            transmission = TransmissionType.MATIC,
+            isInjection = false,
+            isSleepEngine = true,
+            price = 21500,
+            bodyStyle = BikeBodyStyle.SLEEP_BEAT_200,
+            wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 152f,
+            baseAccel = 1.98f,
+            basePowerHp = 28.5f,
+            baseWeightKg = 63f,
+            tagline = "Mesin Beat ditidurin piston 66! Tarikan bawah meledak.",
+            palette = listOf(
+                BikeColorOption("Merah Putih", 0xFFEF4444, 0xFFF8FAFC),
+                BikeColorOption("Kuning Drag", 0xFFEAB308, 0xFF111827),
+                BikeColorOption("Cyan Titanium", 0xFF0891B2, 0xFFFDE047),
+                BikeColorOption("Hitam Merah", 0xFF1E2430, 0xFFEF4444),
+            ),
+        ),
+        BikeDefinition(
+            id = "sleep_jupiter_200",
+            name = "Jupiter Rangka Rebah 200cc",
+            shortName = "Jupiter Rebah 200",
+            shortSwapCode = "JR200",
+            stockBoreMm = 66.0f,
+            strokeMm = 58.5f, // ~200cc
+            transmission = TransmissionType.BEBEK_MANUAL,
+            isInjection = false,
+            isSleepEngine = true,
+            price = 23500,
+            bodyStyle = BikeBodyStyle.SLEEP_JUPITER_200,
+            wheelStyle = WheelStyle.SPOKE,
+            baseTopSpeedKmh = 158f,
+            baseAccel = 2.04f,
+            basePowerHp = 30.8f,
+            baseWeightKg = 65f,
+            tagline = "Bebek tidur legendaris 200cc! Khusus lintasan resmi.",
+            palette = listOf(
+                BikeColorOption("Biru Yamaha", 0xFF1D4ED8, 0xFFF8FAFC),
+                BikeColorOption("Oranye Stabilo", 0xFFF97316, 0xFF0F172A),
+                BikeColorOption("Silver Chrome", 0xFF94A3B8, 0xFFDC2626),
+                BikeColorOption("Hitam Emas", 0xFF111827, 0xFFFACC15),
+            ),
+        ),
+        BikeDefinition(
+            id = "sleep_mio_250",
+            name = "Mio Rangka Rebah 250cc",
+            shortName = "Mio Rebah 250",
+            shortSwapCode = "MR250",
+            stockBoreMm = 70.0f,
+            strokeMm = 65.0f, // ~250cc
+            transmission = TransmissionType.MATIC,
+            isInjection = false,
+            isSleepEngine = true,
+            price = 28500,
+            bodyStyle = BikeBodyStyle.SLEEP_MIO_250,
+            wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 166f,
+            baseAccel = 2.18f,
+            basePowerHp = 35.5f,
+            baseWeightKg = 66f,
+            tagline = "Piston 70 stroke up! Rawan spin & overheat kalau kurang part.",
+            palette = listOf(
+                BikeColorOption("Pink Stabilo", 0xFFEC4899, 0xFFF8FAFC),
+                BikeColorOption("Toska Neon", 0xFF06B6D4, 0xFF0F172A),
+                BikeColorOption("Merah Chrome", 0xFFB91C1C, 0xFFFACC15),
+                BikeColorOption("Hitam Biru", 0xFF111827, 0xFF38BDF8),
+            ),
+        ),
+        BikeDefinition(
+            id = "sleep_satria_250",
+            name = "Satria FU Rangka Rebah 250cc",
+            shortName = "FU Rebah 250",
+            shortSwapCode = "FUR250",
+            stockBoreMm = 72.0f,
+            strokeMm = 61.5f, // ~250cc
+            transmission = TransmissionType.MANUAL_KOPLING,
+            isInjection = false,
+            isSleepEngine = true,
+            price = 34000,
+            bodyStyle = BikeBodyStyle.SLEEP_SATRIA_250,
+            wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 178f,
+            baseAccel = 2.30f,
+            basePowerHp = 40.5f,
+            baseWeightKg = 68f,
+            tagline = "DOHC 250cc rangka ceper ekstrem! Teriak sampai 15.000 RPM.",
+            palette = listOf(
+                BikeColorOption("Biru Suzuki", 0xFF0284C7, 0xFFFDE047),
+                BikeColorOption("Hitam Chrome", 0xFF181C26, 0xFF00E5FF),
+                BikeColorOption("Merah Ferrari", 0xFFDC2626, 0xFFF8FAFC),
+                BikeColorOption("Kuning Racing", 0xFFEAB308, 0xFF111827),
+            ),
+        ),
+        BikeDefinition(
+            id = "sleep_ffa_300",
+            name = "Rangka Rebah FFA 300cc++",
+            shortName = "Rebah FFA 300+",
+            shortSwapCode = "FFA300",
+            stockBoreMm = 78.0f,
+            strokeMm = 66.0f, // ~315cc monster!
+            transmission = TransmissionType.MANUAL_KOPLING,
+            isInjection = true,
+            isSleepEngine = true,
+            price = 48000,
+            bodyStyle = BikeBodyStyle.SLEEP_FFA_300,
+            wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 198f,
+            baseAccel = 2.55f,
+            basePowerHp = 52.0f,
+            baseWeightKg = 70f,
+            tagline = "Monster kelas bebas 300cc++! Paling mahal, paling kasar, paling kencang!",
+            palette = listOf(
+                BikeColorOption("Carbon Titanium", 0xFF111827, 0xFF00E5FF),
+                BikeColorOption("Emas Sultan", 0xFFD97706, 0xFF111827),
+                BikeColorOption("Crimson Monster", 0xFF991B1B, 0xFFFDE047),
+                BikeColorOption("Putih Mutiara", 0xFFF1F5F9, 0xFFEF4444),
+            ),
+        ),
     )
 
     val purchasableOrStandardBikes: List<BikeDefinition>
         get() = allBikes.filter { !it.isTournamentReward }
+
+    val streetBikes: List<BikeDefinition>
+        get() = allBikes.filter { !it.isSleepEngine }
+
+    val sleepEngineBikes: List<BikeDefinition>
+        get() = allBikes.filter { it.isSleepEngine }
+
+    fun swapEngineCost(donor: BikeDefinition): Int {
+        val base = if (donor.price > 0) donor.price else if (donor.isTournamentReward) 18000 else 1200
+        return (base * 0.72f + 900).roundToInt()
+    }
+
+    fun displayNameWithSwap(chassis: BikeDefinition, swappedEngineId: String?): String {
+        if (swappedEngineId.isNullOrBlank() || swappedEngineId == chassis.id) return chassis.shortName
+        val donor = byId(swappedEngineId)
+        val tag = when (donor.id) {
+            "satria_fu" -> "FU"
+            "sleep_satria_250" -> "FU250"
+            "mx_king" -> "MXK"
+            "rx_king" -> "RXK"
+            "nsr_150" -> "NSR"
+            "sleep_ffa_300" -> "FFA300"
+            else -> donor.swapCode
+        }
+        return "${chassis.shortName} Swap $tag"
+    }
 
     val opponentRandomColors: List<BikeColorOption> = listOf(
         BikeColorOption("Merah", 0xFFEF4444, 0xFFF8FAFC),
@@ -842,22 +1042,28 @@ object BikeCatalog {
         bike: BikeDefinition,
         upgrades: BikeUpgradeState,
         tuning: BikeTuning = BikeTuning.DEFAULT,
+        swappedEngineBike: BikeDefinition? = null,
+        fuel: FuelType = FuelType.BENSIN,
+        condition: BikeCondition = BikeCondition.SEHAT,
+        jockey: JockeyProfile? = null,
+        mechanicHeatReduction: Float = 0f,
     ): ComputedBikeStats {
+        val engBike = swappedEngineBike ?: bike
         val spec = upgrades.engineSpec
-        val effectiveCc = upgrades.effectiveCc(bike)
-        val effectiveBore = upgrades.effectiveBoreMm(bike)
+        val effectiveCc = upgrades.effectiveCc(engBike)
+        val effectiveBore = upgrades.effectiveBoreMm(engBike)
         val unlockedRpm = upgrades.rpmLimit()
         val effectiveRpm = tuning.targetRpmLimit.coerceIn(9000, unlockedRpm)
         val ecuExtraLevels = ((effectiveRpm - 9000) / 1000f).coerceAtLeast(0f)
 
-        var topSpeed = bike.baseTopSpeedKmh + spec.speedBonusKmh + (ecuExtraLevels * 1.4f)
-        var accel = bike.baseAccel + spec.accelBonus
-        var power = bike.basePowerHp + spec.powerBonusHp
+        var topSpeed = engBike.baseTopSpeedKmh + spec.speedBonusKmh + (ecuExtraLevels * 1.45f)
+        var accel = engBike.baseAccel + spec.accelBonus
+        var power = engBike.basePowerHp + spec.powerBonusHp
         var gripBonus = 0f
         var shiftWindowBonus = 0f
-        var heatProtection = 0f
+        var heatProtection = mechanicHeatReduction
 
-        for (part in partsFor(bike)) {
+        for (part in partsFor(engBike)) {
             val extra = upgrades.levelOf(part) - 1
             if (extra > 0) {
                 topSpeed += extra * part.speedPerLevel
@@ -872,18 +1078,15 @@ object BikeCatalog {
         }
 
         // Apply player's own workshop tuning!
-        if (!bike.transmission.isManual) {
-            // Roller weight: lighter (7g) = sharper launch accel, slightly lower top speed; heavier (15g) = opposite
-            val rollerDelta = (11f - tuning.rollerWeightG.coerceIn(7f, 15f)) / 4f // +1 (light) .. -1 (heavy)
+        if (!engBike.transmission.isManual) {
+            val rollerDelta = (11f - tuning.rollerWeightG.coerceIn(7f, 15f)) / 4f
             accel *= (1f + rollerDelta * 0.13f)
             topSpeed += (-rollerDelta) * 5.5f
 
-            // CVT Spring (1000..2000 RPM): stiffer = punchier mid/launch, tiny top-end tax
             val springNorm = (tuning.cvtSpringRpm.coerceIn(1000, 2000) - 1200) / 800f
             accel *= (1f + springNorm * 0.07f)
             topSpeed -= springNorm * 2.0f
         } else {
-            // Sprocket gear ratio (rear / front): stock 39/15 = 2.60
             val front = tuning.frontSprocket.coerceIn(13, 17).toFloat()
             val rear = tuning.rearSprocket.coerceIn(34, 46).toFloat()
             val ratioDelta = ((rear / front) - 2.60f).coerceIn(-0.85f, 0.95f)
@@ -892,25 +1095,41 @@ object BikeCatalog {
         }
 
         // Tire PSI (22..36): lower = better launch grip, slight rolling resistance
-        val psiDelta = (29 - tuning.tirePsi.coerceIn(22, 36)) / 7f // +1 soft .. -1 hard
+        val psiDelta = (29 - tuning.tirePsi.coerceIn(22, 36)) / 7f
         gripBonus += psiDelta * 0.075f
         topSpeed -= psiDelta * 2.2f
 
-        topSpeed = topSpeed.coerceIn(85f, bike.baseTopSpeedKmh + 82f)
-        accel = accel.coerceAtLeast(0.85f)
-        heatProtection = heatProtection.coerceIn(0f, 1.15f)
+        // Lighter sleep-engine chassis bonus
+        if (bike.isSleepEngine && swappedEngineBike != null) {
+            accel *= 1.07f
+        }
 
-        val heatMargin = heatProtection - spec.heatLoad
+        // Apply fuel, condition & jockey multipliers!
+        power *= fuel.powerMult * condition.statMult
+        accel *= fuel.accelMult * condition.statMult * (1f + (jockey?.accelBonus ?: 0f))
+        topSpeed *= fuel.topSpeedMult * (0.86f + 0.14f * condition.statMult)
+        shiftWindowBonus += (jockey?.greenZoneBonus ?: 0f)
+
+        val maxAllowedSpeed = engBike.baseTopSpeedKmh + (if (engBike.isSleepEngine) 95f else 82f)
+        topSpeed = topSpeed.coerceIn(82f, maxAllowedSpeed * fuel.topSpeedMult)
+        accel = accel.coerceAtLeast(0.75f)
+        heatProtection = heatProtection.coerceIn(0f, 1.35f)
+
+        // Extra heat from high RPM (> 12k), racing fuel, and sleep-engine high compression
+        val rpmHeat = ((effectiveRpm - 11500) / 3500f).coerceAtLeast(0f) * 0.28f
+        val sleepHeat = if (engBike.isSleepEngine) 0.34f else 0f
+        val totalHeatLoad = (spec.heatLoad + rpmHeat + sleepHeat) * fuel.heatMult
+        val heatMargin = heatProtection - totalHeatLoad
         val heatRiskLabel = when {
-            spec.tier == 0 -> "Sangat Aman"
+            totalHeatLoad <= 0.12f -> "Sangat Aman"
             heatMargin >= 0.05f -> "Aman"
             heatMargin >= -0.22f -> "Waspada"
             heatMargin >= -0.50f -> "Panas!"
             else -> "RAWAN JEBOL!"
         }
 
-        val transFactor = if (bike.transmission.isManual) 0.96f else 1.0f
-        val avgSpeedMs = (topSpeed / 3.6f) * (0.56f + (accel.coerceAtMost(3.2f) * 0.052f))
+        val transFactor = if (engBike.transmission.isManual) 0.96f else 1.0f
+        val avgSpeedMs = (topSpeed / 3.6f) * (0.56f + (accel.coerceAtMost(3.8f) * 0.052f))
         val est201 = (201f / avgSpeedMs.coerceAtLeast(15f)) * transFactor
 
         return ComputedBikeStats(
@@ -925,7 +1144,7 @@ object BikeCatalog {
             shiftWindowBonus = shiftWindowBonus,
             heatProtection = heatProtection,
             heatRiskLabel = heatRiskLabel,
-            estimated201mSec = est201.coerceIn(5.4f, 15.8f),
+            estimated201mSec = est201.coerceIn(4.6f, 16.5f),
         )
     }
 }

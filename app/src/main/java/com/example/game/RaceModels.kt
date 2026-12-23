@@ -1,15 +1,19 @@
 package com.example.game
 
 import com.example.data.BikeColorOption
+import com.example.data.BikeCondition
 import com.example.data.BikeDefinition
 import com.example.data.BikeUpgradeState
 import com.example.data.BikeVisualUpgrades
 import com.example.data.CareerStage
 import com.example.data.ComputedBikeStats
+import com.example.data.FuelType
 import com.example.data.GhostRecording
+import com.example.data.JockeyProfile
 import com.example.data.RaceDistance
 import com.example.data.RaceMode
 import com.example.data.RivalStyle
+import com.example.data.TeamMatchState
 import com.example.data.TireCompound
 import com.example.data.WeatherCondition
 
@@ -21,10 +25,35 @@ enum class RacePhase {
     COUNTDOWN_YELLOW_2,
     RACING,
     POLICE_CHASE,
+    REPLAY,
     FALSE_START,
     ENGINE_BLOWN,
     FINISHED,
 }
+
+data class ReplayFrame(
+    val t: Float,
+    val playerDistM: Float,
+    val playerWheelie: Float,
+    val playerSpeedKmh: Float,
+    val playerRpm: Float,
+    val playerGear: Int,
+    val playerFlame: Boolean,
+    val playerNitro: Boolean,
+    val oppDistM: Float,
+    val oppWheelie: Float,
+    val oppSpeedKmh: Float,
+    val oppFlame: Boolean,
+    val oppNitro: Boolean,
+)
+
+data class ReplayRecording(
+    val frames: List<ReplayFrame>,
+    val durationSec: Float,
+    val playerWon: Boolean,
+    val marginSec: Float,
+    val autoSlowFinish: Boolean,
+)
 
 enum class FeedbackTone {
     GOOD,
@@ -155,6 +184,9 @@ data class RaceResult(
     val careerStageId: String? = null,
     val tournamentRoundIndex: Int? = null,
     val policeTriggeredAfterFinish: Boolean = false,
+    val teamMatchState: TeamMatchState? = null,
+    val hasReplay: Boolean = false,
+    val replayAutoSlow: Boolean = false,
 )
 
 data class RaceSnapshot(
@@ -162,6 +194,12 @@ data class RaceSnapshot(
     val distance: RaceDistance = RaceDistance.M201,
     val weather: WeatherCondition = WeatherCondition.CLEAR,
     val playerTire: TireCompound = TireCompound.DRY,
+    val fuelType: FuelType = FuelType.BENSIN,
+    val playerCondition: BikeCondition = BikeCondition.SEHAT,
+    val playerTeamName: String = "",
+    val swappedEngineBike: BikeDefinition? = null,
+    val activeJockey: JockeyProfile? = null,
+    val teamMatchState: TeamMatchState? = null,
     val phase: RacePhase = RacePhase.INTRO,
     val countdownTimer: Float = 0f,
     val raceTimeSec: Float = 0f,
@@ -189,6 +227,10 @@ data class RaceSnapshot(
     val particles: List<RaceParticle> = emptyList(),
     val policeChase: PoliceChaseState? = null,
     val result: RaceResult? = null,
+    val replayRecording: ReplayRecording? = null,
+    val replayTimeSec: Float = 0f,
+    val replaySpeed: Float = 1f,
+    val replayPaused: Boolean = false,
     val greenZoneLow: Float = 0.62f,
     val greenZoneHigh: Float = 0.85f,
 ) {

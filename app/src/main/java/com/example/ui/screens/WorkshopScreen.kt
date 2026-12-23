@@ -77,6 +77,7 @@ import com.example.data.BikeTuning
 import com.example.data.DecalStyle
 import com.example.data.EngineSpec
 import com.example.data.ExhaustModelOverride
+import com.example.data.FuelType
 import com.example.data.RimOverride
 import com.example.data.SeatColorOption
 import com.example.data.TireCompound
@@ -106,6 +107,11 @@ fun WorkshopScreen(
     onResetTuning: (String) -> Unit,
     onUpdateCustom: (String, BikeCustomization) -> Unit,
     onSelectTireCompound: (String, TireCompound) -> Unit,
+    onSwapEngine: (chassisBikeId: String, donorBikeId: String) -> Unit,
+    onRestoreStockEngine: (chassisBikeId: String) -> Unit,
+    onSelectFuel: (String, FuelType) -> Unit,
+    onBuyFuelPack: (FuelType) -> Unit,
+    onRepairCondition: (String) -> Unit,
     onStartRace: () -> Unit,
     onToggleMute: () -> Unit,
     onClearNotice: () -> Unit,
@@ -119,15 +125,19 @@ fun WorkshopScreen(
         }
     }
 
-    var activeTab by remember { mutableIntStateOf(0) } // 0=Upgrade, 1=Tuning, 2=Kustom
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Upgrade, 1=Tuning, 2=Swap, 3=Dyno, 4=BBM, 5=Kustom
 
     val bike = uiState.browsingBike
+    val donorBike = uiState.progress.swappedEngineBikeOf(bike.id)
+    val engBike = donorBike ?: bike
+    val condition = uiState.progress.conditionOf(bike.id)
+    val fuel = uiState.progress.equippedFuelOf(bike.id)
     val color = uiState.colorOf(bike)
     val upgrades = uiState.upgradesOf(bike.id)
     val tuning = uiState.tuningOf(bike.id)
     val custom = uiState.customOf(bike.id)
-    val stats = BikeCatalog.computeStats(bike, upgrades, tuning)
-    val parts = BikeCatalog.partsFor(bike)
+    val stats = uiState.effectiveStatsOf(bike)
+    val parts = BikeCatalog.partsFor(engBike)
     val hasWetTire = uiState.progress.hasWetTire(bike.id)
     val equippedTire = uiState.progress.equippedTireOf(bike.id)
 
@@ -203,7 +213,7 @@ fun WorkshopScreen(
                                 bike = bike,
                                 colorOption = color,
                                 idlePhase = idlePhase,
-                                visualUpgrades = upgrades.visualUpgradesFor(bike, custom),
+                                visualUpgrades = upgrades.visualUpgradesFor(bike, custom, teamNameSticker = uiState.progress.teamName),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(114.dp)
@@ -217,7 +227,7 @@ fun WorkshopScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "${upgrades.displaySpecLabel(bike)} • ${stats.effectiveCc}cc",
+                                    text = "${upgrades.displaySpecLabel(engBike)} • ${stats.effectiveCc}cc",
                                     color = SodiumAmber,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 11.sp,
@@ -242,6 +252,23 @@ fun WorkshopScreen(
                                 fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace,
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = condition.label.uppercase(),
+                                    color = Color(condition.colorHex),
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Text("•", color = TextSecondary, fontSize = 8.5.sp)
+                                Text(fuel.shortLabel, color = NitroCyan, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                if (donorBike != null) {
+                                    Text("• Swap ${donorBike.swapCode}", color = CoinGold, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
                             Spacer(Modifier.height(4.dp))
                             StatBarRow("Top Speed", "${stats.topSpeedKmh.toInt()} km/j", ((stats.topSpeedKmh - 80f) / 145f).coerceIn(0.08f, 1f), NitroCyan)
                             Spacer(Modifier.height(3.dp))
@@ -264,23 +291,23 @@ fun WorkshopScreen(
                     }
                 }
 
-                // RIGHT: Tabbed Panel (Upgrade | Tuning | Kustom)
+                // RIGHT: 6-Tab Panel (Upgrade | Tuning | Swap | Dyno | BBM | Kustom)
                 Column(modifier = Modifier.weight(1.42f).fillMaxHeight()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().height(34.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        val tabs = listOf("UPGRADE", "TUNING", "KUSTOM")
+                        val tabs = listOf("UPGRADE", "TUNING", "SWAP", "DYNO", "BBM", "KUSTOM")
                         tabs.forEachIndexed { idx, label ->
                             val active = activeTab == idx
                             Surface(
                                 color = if (active) NitroCyan else NightSurface,
-                                shape = RoundedCornerShape(9.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .border(1.dp, if (active) NitroCyan else NightBorder, RoundedCornerShape(9.dp))
-                                    .clip(RoundedCornerShape(9.dp))
+                                    .border(1.dp, if (active) NitroCyan else NightBorder, RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .clickable { activeTab = idx }
                                     .testTag("workshop_tab_$idx"),
                             ) {
@@ -288,7 +315,8 @@ fun WorkshopScreen(
                                     Text(
                                         text = label,
                                         fontWeight = FontWeight.Black,
-                                        fontSize = 11.sp,
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
                                         color = if (active) Color(0xFF001C26) else Color.White,
                                     )
                                 }
@@ -300,7 +328,7 @@ fun WorkshopScreen(
 
                     when (activeTab) {
                         0 -> UpgradeTabContent(
-                            bike = bike,
+                            bike = engBike,
                             upgrades = upgrades,
                             stats = stats,
                             parts = parts,
@@ -314,13 +342,40 @@ fun WorkshopScreen(
                         )
 
                         1 -> TuningTabContent(
-                            bike = bike,
+                            bike = engBike,
                             tuning = tuning,
                             unlockedRpmLimit = stats.unlockedRpmLimit,
                             onChange = { onUpdateTuning(bike.id, it) },
                             onReset = { onResetTuning(bike.id) },
                             modifier = Modifier.weight(1f),
                         )
+
+                        2 -> Box(modifier = Modifier.weight(1f)) {
+                            SwapEngineTabContent(
+                                uiState = uiState,
+                                bike = bike,
+                                onSwapEngine = onSwapEngine,
+                                onRestoreStock = onRestoreStockEngine,
+                            )
+                        }
+
+                        3 -> Box(modifier = Modifier.weight(1f)) {
+                            DynoTabContent(
+                                uiState = uiState,
+                                bike = bike,
+                                idlePhase = idlePhase,
+                            )
+                        }
+
+                        4 -> Box(modifier = Modifier.weight(1f)) {
+                            FuelTabContent(
+                                uiState = uiState,
+                                bike = bike,
+                                onSelectFuel = onSelectFuel,
+                                onBuyFuelPack = onBuyFuelPack,
+                                onRepairCondition = onRepairCondition,
+                            )
+                        }
 
                         else -> CustomTabContent(
                             custom = custom,

@@ -39,12 +39,17 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -116,6 +121,10 @@ fun GarageScreen(
     onOpenWorkshop: (Int) -> Unit,
     onOpenCareer: () -> Unit,
     onOpenTournament: () -> Unit,
+    onOpenMarket: () -> Unit,
+    onOpenTeam: () -> Unit,
+    onOpenPhotoMode: () -> Unit,
+    onStartTeam2v2: () -> Unit,
     onStartRace: (RaceMode) -> Unit,
     onToggleMute: () -> Unit,
     onClearNotice: () -> Unit,
@@ -140,11 +149,16 @@ fun GarageScreen(
     val isOwned = uiState.isOwned(bike.id)
     val isEquipped = uiState.progress.selectedBikeId == bike.id
     val upgrades = uiState.upgradesOf(bike.id)
-    val tuning = uiState.tuningOf(bike.id)
-    val stats = BikeCatalog.computeStats(bike, upgrades, tuning)
+    val donorBike = uiState.progress.swappedEngineBikeOf(bike.id)
+    val engBike = donorBike ?: bike
+    val condition = uiState.progress.conditionOf(bike.id)
+    val activeFuel = uiState.progress.equippedFuelOf(bike.id)
+    val activeJockey = uiState.progress.activeJockey
+    val stats = uiState.effectiveStatsOf(bike)
     val selectedDistance = uiState.selectedDistance
     val hasGhost = uiState.progress.ghostFor(bike.id, selectedDistance) != null
-    val specLabel = upgrades.displaySpecLabel(bike)
+    val specLabel = upgrades.displaySpecLabel(engBike)
+    val unclaimedMissions = uiState.unclaimedDailyMissionsCount
 
     val idleTransition = rememberInfiniteTransition(label = "garage_idle")
     val idlePhase by idleTransition.animateFloat(
@@ -167,14 +181,14 @@ fun GarageScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                ) {
                     Surface(color = SodiumAmber, shape = RoundedCornerShape(7.dp)) {
-                        Text("BALAP MALAM", color = Color(0xFF1A1000), fontWeight = FontWeight.Black, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                        Text("BALAP MALAM", color = Color(0xFF1A1000), fontWeight = FontWeight.Black, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
                     }
-                    Surface(color = NightSurfaceElevated, shape = RoundedCornerShape(99.dp)) {
-                        Text("Menang: ${uiState.progress.wins} • Kalah: ${uiState.progress.losses}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextSecondary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                    }
-                    // Mode Karir & Turnamen quick buttons right in top bar!
                     Surface(
                         color = Color(0xFF1F2B44),
                         shape = RoundedCornerShape(8.dp),
@@ -184,7 +198,7 @@ fun GarageScreen(
                             .clickable { onOpenCareer() }
                             .testTag("garage_career_button"),
                     ) {
-                        Text("KARIR", fontSize = 10.sp, fontWeight = FontWeight.Black, color = NitroCyan, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                        Text("KARIR", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = NitroCyan, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     }
                     Surface(
                         color = Color(0xFF281F3D),
@@ -195,10 +209,76 @@ fun GarageScreen(
                             .clickable { onOpenTournament() }
                             .testTag("garage_tournament_button"),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                            Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = CoinGold, modifier = Modifier.size(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                            Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = CoinGold, modifier = Modifier.size(11.dp))
                             Spacer(Modifier.width(3.dp))
-                            Text("TURNAMEN", fontSize = 10.sp, fontWeight = FontWeight.Black, color = CoinGold)
+                            Text("TURNAMEN", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = CoinGold)
+                        }
+                    }
+                    // Team & Daily Missions button with unclaimed badge
+                    Box {
+                        Surface(
+                            color = Color(0xFF142A27),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .border(1.dp, TachGreen.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onOpenTeam() }
+                                .testTag("garage_team_button"),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                                Icon(Icons.Default.Groups, contentDescription = null, tint = TachGreen, modifier = Modifier.size(12.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("TIM", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = TachGreen)
+                            }
+                        }
+                        if (unclaimedMissions > 0) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF1744))
+                                    .border(1.dp, Color.White, CircleShape),
+                            ) {
+                                Text(
+                                    text = if (unclaimedMissions > 9) "9+" else "$unclaimedMissions",
+                                    fontSize = 7.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        color = Color(0xFF2D2214),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .border(1.dp, SodiumAmber.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenMarket() }
+                            .testTag("garage_market_button"),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                            Icon(Icons.Default.Storefront, contentDescription = null, tint = SodiumAmber, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("PASAR", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = SodiumAmber)
+                        }
+                    }
+                    Surface(
+                        color = Color(0xFF1E293B),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .border(1.dp, Color(0xFF94A3B8).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenPhotoMode() }
+                            .testTag("garage_photo_button"),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("FOTO", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = Color.White)
                         }
                     }
                 }
@@ -239,7 +319,11 @@ fun GarageScreen(
                         val pageBike = bikes[page]
                         val pageOwned = uiState.isOwned(pageBike.id)
                         val pageColor = uiState.colorOf(pageBike)
-                        val pageVisuals = uiState.upgradesOf(pageBike.id).visualUpgradesFor(pageBike, uiState.customOf(pageBike.id))
+                        val pageVisuals = uiState.upgradesOf(pageBike.id).visualUpgradesFor(
+                            bike = pageBike,
+                            custom = uiState.customOf(pageBike.id),
+                            teamNameSticker = uiState.progress.teamName,
+                        )
                         Box(modifier = Modifier.fillMaxSize()) {
                             ShowroomBikeCanvas(
                                 bike = pageBike,
@@ -270,28 +354,46 @@ fun GarageScreen(
                         }
                     }
 
-                    // Bike name + CC + 2-TAK/LANGKA badges
+                    // Bike name + CC + Swap / 2-TAK / REBAH / LANGKA / Condition badges
                     Column(modifier = Modifier.align(Alignment.TopStart).padding(11.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(bike.name, fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.width(5.dp))
+                        val displayBikeName = if (donorBike != null) "${bike.shortName} Swap ${donorBike.swapCode}" else bike.name
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(displayBikeName, fontSize = 15.5.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Surface(color = Color(0x33FFB020), shape = RoundedCornerShape(6.dp)) {
-                                Text("${stats.effectiveCc}cc", fontSize = 10.sp, fontWeight = FontWeight.Black, color = SodiumAmber, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                Text("${stats.effectiveCc}cc", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = SodiumAmber, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
                             }
-                            if (bike.isTwoStroke) {
-                                Spacer(Modifier.width(4.dp))
+                            if (engBike.isTwoStroke) {
                                 Surface(color = Color(0x33A855F7), shape = RoundedCornerShape(6.dp)) {
                                     Text("2-TAK", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color(0xFFE9D5FF), modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
                                 }
                             }
+                            if (bike.isSleepEngine) {
+                                Surface(color = Color(0x33FF5252), shape = RoundedCornerShape(6.dp)) {
+                                    Text("REBAH • FFA", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color(0xFFFF8AA0), modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                }
+                            }
                             if (bike.isTournamentReward) {
-                                Spacer(Modifier.width(4.dp))
                                 Surface(color = Color(0x44FFD54F), shape = RoundedCornerShape(6.dp)) {
                                     Text("LANGKA", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = CoinGold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
                                 }
                             }
                         }
-                        Text("${bike.transmission.label} • ${bike.tagline}", fontSize = 10.sp, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                text = "${engBike.transmission.label} • ${bike.tagline}",
+                                fontSize = 10.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (isOwned) {
+                                val condCol = Color(condition.colorHex)
+                                Surface(color = condCol.copy(alpha = 0.2f), shape = RoundedCornerShape(5.dp)) {
+                                    Text(condition.label, fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = condCol, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                }
+                            }
+                        }
                     }
 
                     IconButton(
@@ -355,13 +457,42 @@ fun GarageScreen(
                             modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("$specLabel • ${stats.effectiveCc}cc", color = SodiumAmber, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
-                                Text("Limit ${formatCoins(stats.rpmLimit)} RPM", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = TextSecondary)
+                                Text("Menang: ${uiState.progress.wins} • Kalah: ${uiState.progress.losses}", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
                             }
-                            StatBarRow("Top Speed", "${stats.topSpeedKmh.toInt()} km/j", ((stats.topSpeedKmh - 80f) / 145f).coerceIn(0.08f, 1f), NitroCyan)
-                            StatBarRow("Akselerasi", "${(stats.accelRating * 32).toInt()}", (stats.accelRating / 3.2f).coerceIn(0.08f, 1f), TachGreen)
-                            StatBarRow("Tenaga", "${"%.1f".format(stats.powerHp)} HP", (stats.powerHp / 46f).coerceIn(0.08f, 1f), SodiumAmber)
+                            // Compact Team / Jockey / Fuel / RPM strip
+                            Surface(
+                                color = NightBg,
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.fillMaxWidth().border(1.dp, NightBorder.copy(alpha = 0.7f), RoundedCornerShape(7.dp)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 3.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${uiState.progress.teamName} • ${activeJockey.name} (${activeJockey.weightKg}kg) • ${activeFuel.shortLabel}",
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NitroCyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "Limit ${formatCoins(stats.rpmLimit)}",
+                                        fontSize = 8.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextSecondary,
+                                    )
+                                }
+                            }
+                            StatBarRow("Top Speed", "${stats.topSpeedKmh.toInt()} km/j", ((stats.topSpeedKmh - 80f) / 185f).coerceIn(0.08f, 1f), NitroCyan)
+                            StatBarRow("Akselerasi", "${(stats.accelRating * 32).toInt()}", (stats.accelRating / 4.2f).coerceIn(0.08f, 1f), TachGreen)
+                            StatBarRow("Tenaga", "${"%.1f".format(stats.powerHp)} HP", (stats.powerHp / 65f).coerceIn(0.08f, 1f), SodiumAmber)
 
                             // Distance Selector + Best Time Records for ALL 5 distances!
                             Text("REKOR & JARAK", fontSize = 9.sp, fontWeight = FontWeight.Black, color = TextSecondary, modifier = Modifier.padding(top = 2.dp))
@@ -472,35 +603,56 @@ fun GarageScreen(
                                 }
                             }
 
-                            // Mode Quick Launch Strip: Street | Official Drag | Ghost
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            // Mode Quick Launch Strip: Street | Official Drag | FFA | 2v2 | Ghost
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Button(
                                     onClick = { onStartRace(RaceMode.QUICK_RACE) },
-                                    modifier = Modifier.weight(1.25f).height(44.dp).testTag("start_race_button"),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                    modifier = Modifier.weight(1.22f).height(44.dp).testTag("start_race_button"),
                                     colors = ButtonDefaults.buttonColors(containerColor = SodiumAmber, contentColor = Color(0xFF1A1000)),
                                     shape = RoundedCornerShape(9.dp),
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Text("GAS BALAP", fontWeight = FontWeight.Black, fontSize = 11.sp, maxLines = 1)
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Text("GAS", fontWeight = FontWeight.Black, fontSize = 10.5.sp, maxLines = 1)
                                 }
                                 Button(
                                     onClick = { onStartRace(RaceMode.OFFICIAL_DRAG) },
-                                    modifier = Modifier.weight(1f).height(44.dp).testTag("start_official_drag_button"),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                    modifier = Modifier.weight(0.95f).height(44.dp).testTag("start_official_drag_button"),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9), contentColor = Color(0xFF001C26)),
                                     shape = RoundedCornerShape(9.dp),
                                 ) {
-                                    Text("RESMI", fontWeight = FontWeight.Black, fontSize = 10.5.sp)
+                                    Text("RESMI", fontWeight = FontWeight.Black, fontSize = 9.5.sp, maxLines = 1)
+                                }
+                                Button(
+                                    onClick = { onStartRace(RaceMode.FFA_CLASS) },
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                    modifier = Modifier.weight(0.8f).height(44.dp).testTag("start_ffa_button"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEC4899), contentColor = Color.White),
+                                    shape = RoundedCornerShape(9.dp),
+                                ) {
+                                    Text("FFA", fontWeight = FontWeight.Black, fontSize = 9.5.sp, maxLines = 1)
+                                }
+                                Button(
+                                    onClick = onStartTeam2v2,
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                    modifier = Modifier.weight(0.8f).height(44.dp).testTag("start_team_2v2_button"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981), contentColor = Color(0xFF002111)),
+                                    shape = RoundedCornerShape(9.dp),
+                                ) {
+                                    Text("2v2", fontWeight = FontWeight.Black, fontSize = 9.5.sp, maxLines = 1)
                                 }
                                 Button(
                                     onClick = { onStartRace(RaceMode.GHOST) },
-                                    modifier = Modifier.weight(0.95f).height(44.dp).testTag("start_ghost_button"),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                    modifier = Modifier.weight(0.92f).height(44.dp).testTag("start_ghost_button"),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = if (hasGhost) Color(0xFF1E3A5F) else NightSurfaceElevated,
                                         contentColor = if (hasGhost) NitroCyan else TextSecondary,
                                     ),
                                     shape = RoundedCornerShape(9.dp),
                                 ) {
-                                    Text("GHOST", fontWeight = FontWeight.Black, fontSize = 10.sp)
+                                    Text("GHOST", fontWeight = FontWeight.Black, fontSize = 9.sp, maxLines = 1)
                                 }
                             }
                         }

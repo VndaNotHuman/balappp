@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
+import com.example.data.PhotoBackground
 import com.example.data.WeatherCondition
 import com.example.game.ParticleType
 import com.example.game.PoliceChaseState
@@ -684,5 +685,112 @@ private fun DrawScope.drawPoliceCar(cx: Float, groundY: Float, scale: Float, sir
         drawCircle(Color(0xFFCBD5E1), radius = 6f, center = Offset(46f, -8f))
         // Headlight
         drawLine(Color(0xFFFEF08A), Offset(76f, -22f), Offset(180f, -14f), strokeWidth = 18f, cap = StrokeCap.Round, alpha = 0.22f)
+    }
+}
+
+/**
+ * Renders scenic backgrounds for Photo Mode (Garasi, Jalan Malam, Sirkuit, Pantai).
+ */
+fun DrawScope.drawPhotoBackground(bg: PhotoBackground, w: Float, h: Float) {
+    val horizonY = h * 0.56f
+    val groundY = h * 0.78f
+    when (bg) {
+        PhotoBackground.GARAGE -> {
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF0A101D), Color(0xFF151F33), Color(0xFF0B0E17))),
+                size = Size(w, h),
+            )
+            // Workshop tile grid wall
+            for (x in 0..16) {
+                drawLine(Color(0x16475569), Offset(w * x / 16f, 0f), Offset(w * x / 16f, groundY), strokeWidth = 1f)
+            }
+            for (y in 0..6) {
+                drawLine(Color(0x16475569), Offset(0f, groundY * y / 6f), Offset(w, groundY * y / 6f), strokeWidth = 1f)
+            }
+            // Overhead softbox LED ceiling lights
+            drawRoundRect(Color(0x3338BDF8), Offset(w * 0.18f, h * 0.08f), Size(w * 0.24f, 12f), CornerRadius(6f, 6f))
+            drawRoundRect(Color(0x33FFB020), Offset(w * 0.58f, h * 0.08f), Size(w * 0.24f, 12f), CornerRadius(6f, 6f))
+            drawOval(
+                brush = Brush.radialGradient(listOf(Color(0x4438BDF8), Color.Transparent)),
+                topLeft = Offset(w * 0.22f, groundY - 120f),
+                size = Size(w * 0.56f, 180f),
+            )
+            // Polished concrete floor
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF1B2333), Color(0xFF0C101A))),
+                topLeft = Offset(0f, groundY - 26f),
+                size = Size(w, h - groundY + 26f),
+            )
+        }
+        PhotoBackground.NIGHT_STREET -> {
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF070A16), Color(0xFF17203A))),
+                size = Size(w, horizonY),
+            )
+            drawCircle(Color(0x28FEF08A), radius = h * 0.14f, center = Offset(w * 0.78f, h * 0.20f))
+            drawCircle(Color(0xFFFEF3C7), radius = h * 0.055f, center = Offset(w * 0.78f, h * 0.20f))
+            drawWarungs(w, horizonY, groundY - 20f, 120f)
+            drawStreetLamps(w, horizonY, groundY - 20f, 90f)
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF19202F), Color(0xFF0A0D15))),
+                topLeft = Offset(0f, groundY - 22f),
+                size = Size(w, h - groundY + 22f),
+            )
+        }
+        PhotoBackground.CIRCUIT -> {
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF0B1424), Color(0xFF1E293B))),
+                size = Size(w, horizonY),
+            )
+            // Floodlight towers
+            listOf(0.16f, 0.50f, 0.84f).forEach { frac ->
+                val lx = w * frac
+                drawRect(Color(0xFF334155), Offset(lx - 3f, h * 0.12f), Size(6f, horizonY - h * 0.12f))
+                drawRoundRect(Color(0xFFE0F2FE), Offset(lx - 22f, h * 0.09f), Size(44f, 12f), CornerRadius(3f, 3f))
+                drawCircle(Color(0x26BAE6FD), radius = h * 0.20f, center = Offset(lx, h * 0.12f))
+            }
+            // Grandstand blocks
+            drawRect(Color(0xFF111827), Offset(0f, horizonY - 36f), Size(w, 36f))
+            // Red-white FIA rumble curb
+            val seg = 48f
+            var cx = 0f
+            var i = 0
+            while (cx < w + seg) {
+                drawRect(if (i % 2 == 0) Color(0xFFDC2626) else Color(0xFFF8FAFC), Offset(cx, groundY - 28f), Size(seg, 12f))
+                cx += seg
+                i++
+            }
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF202736), Color(0xFF0F141F))),
+                topLeft = Offset(0f, groundY - 16f),
+                size = Size(w, h - groundY + 16f),
+            )
+        }
+        PhotoBackground.BEACH -> {
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF2A1845), Color(0xFFD946EF), Color(0xFFFB923C), Color(0xFFFDE047))),
+                size = Size(w, horizonY + 14f),
+            )
+            // Setting sun on ocean horizon
+            drawCircle(Color(0x55FEF08A), radius = h * 0.18f, center = Offset(w * 0.50f, horizonY - 12f))
+            drawCircle(Color(0xFFFFEDD5), radius = h * 0.095f, center = Offset(w * 0.50f, horizonY - 8f))
+            // Ocean band
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF1D4ED8), Color(0xFF0E7490))),
+                topLeft = Offset(0f, horizonY),
+                size = Size(w, groundY - horizonY - 10f),
+            )
+            // Sun reflection shimmer lines
+            for (k in 0..5) {
+                val rw = 120f - k * 14f
+                drawRect(Color(0x44FEF08A), Offset(w * 0.5f - rw * 0.5f, horizonY + 10f + k * 12f), Size(rw, 4f))
+            }
+            // Coastal asphalt / sandy boardwalk
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF18202F))),
+                topLeft = Offset(0f, groundY - 20f),
+                size = Size(w, h - groundY + 20f),
+            )
+        }
     }
 }

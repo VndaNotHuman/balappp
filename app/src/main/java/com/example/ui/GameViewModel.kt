@@ -4,21 +4,32 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import com.example.data.BikeCatalog
 import com.example.data.BikeColorOption
+import com.example.data.BikeCondition
 import com.example.data.BikeCustomization
 import com.example.data.BikeDefinition
 import com.example.data.BikeTuning
 import com.example.data.BikeUpgradeState
 import com.example.data.CareerCatalog
 import com.example.data.CareerStage
+import com.example.data.ComputedBikeStats
+import com.example.data.DailyMissionCatalog
 import com.example.data.EngineSpec
+import com.example.data.FuelType
 import com.example.data.GameStorage
 import com.example.data.GhostFrame
+import com.example.data.JockeyCatalog
+import com.example.data.MechanicCatalog
 import com.example.data.RaceDistance
 import com.example.data.RaceMode
+import com.example.data.RivalCatalog
 import com.example.data.SavedProgress
+import com.example.data.SponsorCatalog
+import com.example.data.TeamMatchState
 import com.example.data.TireCompound
 import com.example.data.TournamentHelper
 import com.example.data.UpgradePart
+import com.example.data.UsedBikeListing
+import com.example.data.UsedMarketGenerator
 import com.example.data.WeatherSelection
 import com.example.game.RaceEngine
 import com.example.game.RaceResult
@@ -28,12 +39,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlin.math.roundToInt
 
 enum class AppScreen {
     GARAGE,
     WORKSHOP,
     CAREER,
     TOURNAMENT,
+    MARKET,
+    TEAM,
+    PHOTO,
     RACE,
 }
 
@@ -70,14 +85,54 @@ data class MainUiState(
     fun colorIndexOf(bike: BikeDefinition): Int =
         (progress.selectedColorByBike[bike.id] ?: bike.defaultColorIndex)
             .coerceIn(0, bike.palette.lastIndex)
+
+    fun discountedCost(rawCost: Int): Int {
+        val disc = progress.activeMechanic.discountFraction.coerceIn(0f, 0.45f)
+        return (rawCost * (1f - disc)).roundToInt().coerceAtLeast(0)
+    }
+
+    fun effectiveStatsOf(bike: BikeDefinition): ComputedBikeStats = BikeCatalog.computeStats(
+        bike = bike,
+        upgrades = upgradesOf(bike.id),
+        tuning = tuningOf(bike.id),
+        swappedEngineBike = progress.swappedEngineBikeOf(bike.id),
+        fuel = progress.equippedFuelOf(bike.id),
+        condition = progress.conditionOf(bike.id),
+        jockey = progress.activeJockey,
+        mechanicHeatReduction = progress.activeMechanic.heatReductionBonus,
+    )
+
+    val unclaimedDailyMissionsCount: Int
+        get() {
+            val today = DailyMissionCatalog.currentDayKey()
+            val missions = DailyMissionCatalog.missionsForDay(today)
+            val progMap = if (progress.dailyMissionDayKey == today) progress.dailyMissionProgress else emptyMap()
+            val claimed = if (progress.dailyMissionDayKey == today) progress.dailyMissionClaimedIds else emptySet()
+            return missions.count { m -> m.id !in claimed && (progMap[m.id] ?: 0) >= m.goal }
+        }
 }
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val storage = GameStorage(application.applicationContext)
     val soundEngine = SoundEngine()
 
-    private val initialProgress = storage.load().also {
-        soundEngine.isMuted = it.muted
+    private val initialProgress = run {
+        var loaded = storage.load()
+        val today = DailyMissionCatalog.currentDayKey()
+        if (loaded.dailyMissionDayKey != today) {
+            loaded = loaded.copy(
+                dailyMissionDayKey = today,
+                dailyMissionProgress = emptyMap(),
+                dailyMissionClaimedIds = emptySet(),
+            )
+            storage.save(loaded)
+        }
+        if (loaded.usedMarketListings.isEmpty()) {
+            loaded = loaded.copy(usedMarketListings = UsedMarketGenerator.generateListings(6))
+            storage.save(loaded)
+        }
+        soundEngine.isMuted = loaded.muted
+        loaded
     }
     private val initialIndex = BikeCatalog.allBikes
         .indexOfFirst { it.id == initialProgress.selectedBikeId }
@@ -119,6 +174,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         tournamentRoundIndex: Int? = null,
         tournamentRivalId: String? = null,
         betCoins: Int = 0,
+        teamMatchState: TeamMatchState? = null,
     ): RaceSnapshot {
         val state = _uiState.value
         val bike = BikeCatalog.byId(bikeId)
@@ -139,6 +195,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             tournamentRoundIndex = tournamentRoundIndex,
             tournamentRivalId = tournamentRivalId,
             betCoins = betCoins,
+            swappedEngineBike = state.progress.swappedEngineBikeOf(bike.id),
+            fuel = state.progress.equippedFuelOf(bike.id),
+            condition = state.progress.conditionOf(bike.id),
+            jockey = state.progress.activeJockey,
+            mechanicHeatReduction = state.progress.activeMechanic.heatReductionBonus,
+            teamName = state.progress.teamName,
+            teamMatchState = teamMatchState,
         )
     }
 
@@ -334,6 +397,283 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openMarket() {
+        _uiState.update { state ->
+            val p = if (state.progress.usedMarketListings.isEmpty()) {
+                state.progress.copy(usedMarketListings = UsedMarketGenerator.generateListings(6)).also { storage.save(it) }
+            } else state.progress
+            state.copy(screen = AppScreen.MARKET, progress = p, noticeMessage = null)
+        }
+    }
+
+    fun openTeam() {
+        _uiState.update { it.copy(screen = AppScreen.TEAM, noticeMessage = null) }
+    }
+
+    fun openPhotoMode() {
+        val state = _uiState.value
+        val bike = state.browsingBike
+        if (!state.isOwned(bike.id)) {
+            _uiState.update { it.copy(noticeMessage = "Beli dulu ${bike.shortName} untuk Foto Mode!") }
+            return
+        }
+        _uiState.update { it.copy(screen = AppScreen.PHOTO, noticeMessage = null) }
+    }
+
+    fun swapEngine(chassisBikeId: String, donorBikeId: String) {
+        val state = _uiState.value
+        if (!state.isOwned(chassisBikeId)) return
+        val chassis = BikeCatalog.byId(chassisBikeId)
+        val donor = BikeCatalog.byId(donorBikeId)
+        if (chassis.id == donor.id) return
+        val cost = state.discountedCost(BikeCatalog.swapEngineCost(donor))
+        if (state.progress.coins < cost) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Koin kurang! Butuh ${formatCoins(cost)} Koin buat swap.") }
+            return
+        }
+        soundEngine.playUpgrade()
+        val updated = state.progress.copy(
+            coins = state.progress.coins - cost,
+            swappedEngineByBike = state.progress.swappedEngineByBike + (chassisBikeId to donorBikeId),
+        )
+        storage.save(updated)
+        _uiState.update {
+            it.copy(progress = updated, noticeMessage = "Swap berhasil! ${chassis.shortName} Swap ${donor.swapCode}")
+        }
+    }
+
+    fun restoreStockEngine(chassisBikeId: String) {
+        val state = _uiState.value
+        val updated = state.progress.copy(
+            swappedEngineByBike = state.progress.swappedEngineByBike - chassisBikeId,
+        )
+        soundEngine.playCoin()
+        storage.save(updated)
+        _uiState.update { it.copy(progress = updated, noticeMessage = "Mesin dikembalikan ke standar!") }
+    }
+
+    fun buyFuelPack(fuel: FuelType) {
+        if (fuel.isFree) return
+        val state = _uiState.value
+        if (state.progress.coins < fuel.packCost) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Koin kurang! Butuh ${formatCoins(fuel.packCost)} Koin.") }
+            return
+        }
+        soundEngine.playUpgrade()
+        val cur = state.progress.fuelStockOf(fuel)
+        val updated = state.progress.copy(
+            coins = state.progress.coins - fuel.packCost,
+            fuelRacesRemaining = state.progress.fuelRacesRemaining + (fuel.key to (cur + fuel.packRaces)),
+        )
+        storage.save(updated)
+        _uiState.update {
+            it.copy(progress = updated, noticeMessage = "+${fuel.packRaces}× balap ${fuel.label} dibeli!")
+        }
+    }
+
+    fun selectFuel(bikeId: String, fuel: FuelType) {
+        val state = _uiState.value
+        if (!fuel.isFree && state.progress.fuelStockOf(fuel) <= 0) {
+            buyFuelPack(fuel)
+            return
+        }
+        soundEngine.playCoin()
+        val updated = state.progress.copy(
+            equippedFuelByBike = state.progress.equippedFuelByBike + (bikeId to fuel),
+        )
+        storage.save(updated)
+        _uiState.update { it.copy(progress = updated, noticeMessage = "BBM diganti ke ${fuel.label}.") }
+    }
+
+    fun repairBikeCondition(bikeId: String) {
+        val state = _uiState.value
+        val bike = BikeCatalog.byId(bikeId)
+        val cond = state.progress.conditionOf(bikeId)
+        if (cond == BikeCondition.SEHAT) return
+        val rawCost = BikeCondition.repairCostFor(bike, cond)
+        val cost = state.discountedCost(rawCost)
+        if (state.progress.coins < cost) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Koin kurang! Butuh ${formatCoins(cost)} Koin buat servis.") }
+            return
+        }
+        soundEngine.playUpgrade()
+        val updated = state.progress.copy(
+            coins = state.progress.coins - cost,
+            conditionByBike = state.progress.conditionByBike + (bikeId to BikeCondition.SEHAT),
+        )
+        storage.save(updated)
+        _uiState.update { it.copy(progress = updated, noticeMessage = "${bike.shortName} kembali SEHAT 100%!") }
+    }
+
+    fun buyUsedBike(listing: UsedBikeListing) {
+        val state = _uiState.value
+        val bike = BikeCatalog.byId(listing.bikeId)
+        if (listing.bikeId in state.progress.ownedBikeIds) {
+            _uiState.update { it.copy(noticeMessage = "${bike.shortName} sudah ada di garasimu!") }
+            return
+        }
+        if (state.progress.coins < listing.askPrice) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Koin kurang! Butuh ${formatCoins(listing.askPrice)} Koin.") }
+            return
+        }
+        soundEngine.playUpgrade()
+        val updated = state.progress.copy(
+            coins = state.progress.coins - listing.askPrice,
+            ownedBikeIds = state.progress.ownedBikeIds + listing.bikeId,
+            selectedBikeId = listing.bikeId,
+            selectedColorByBike = state.progress.selectedColorByBike + (listing.bikeId to listing.colorIndex),
+            conditionByBike = state.progress.conditionByBike + (listing.bikeId to listing.condition),
+            usedMarketListings = state.progress.usedMarketListings.filterNot { it.id == listing.id },
+        )
+        storage.save(updated)
+        val idx = BikeCatalog.allBikes.indexOfFirst { it.id == listing.bikeId }.coerceAtLeast(0)
+        _uiState.update {
+            it.copy(
+                progress = updated,
+                browsingBikeIndex = idx,
+                noticeMessage = "Terbeli! ${bike.shortName} (${listing.condition.label}).",
+            )
+        }
+    }
+
+    fun sellOwnedBike(bikeId: String) {
+        val state = _uiState.value
+        if (state.progress.ownedBikeIds.size <= 1) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Nggak bisa jual motor terakhir di garasi!") }
+            return
+        }
+        if (bikeId !in state.progress.ownedBikeIds) return
+        val bike = BikeCatalog.byId(bikeId)
+        val sellPrice = BikeCondition.sellValueFor(bike, state.upgradesOf(bikeId), state.progress.conditionOf(bikeId))
+        val remainingOwned = state.progress.ownedBikeIds - bikeId
+        val nextSelected = if (state.progress.selectedBikeId == bikeId) remainingOwned.first() else state.progress.selectedBikeId
+        val nextIdx = BikeCatalog.allBikes.indexOfFirst { it.id == nextSelected }.coerceAtLeast(0)
+        soundEngine.playCoin()
+        val updated = state.progress.copy(
+            coins = state.progress.coins + sellPrice,
+            ownedBikeIds = remainingOwned,
+            selectedBikeId = nextSelected,
+            swappedEngineByBike = state.progress.swappedEngineByBike - bikeId,
+            conditionByBike = state.progress.conditionByBike - bikeId,
+        )
+        storage.save(updated)
+        _uiState.update {
+            it.copy(
+                progress = updated,
+                browsingBikeIndex = nextIdx,
+                noticeMessage = "${bike.shortName} terjual +${formatCoins(sellPrice)} Koin!",
+            )
+        }
+    }
+
+    fun refreshUsedMarket() {
+        val updated = _uiState.value.progress.copy(usedMarketListings = UsedMarketGenerator.generateListings(6))
+        storage.save(updated)
+        _uiState.update { it.copy(progress = updated, noticeMessage = "Daftar motor bekas diperbarui!") }
+    }
+
+    fun setTeamName(rawName: String) {
+        val clean = rawName.trim().take(16).ifEmpty { "Tim Malam" }
+        val updated = _uiState.value.progress.copy(teamName = clean)
+        storage.save(updated)
+        _uiState.update { it.copy(progress = updated, noticeMessage = "Nama tim disimpan: $clean") }
+    }
+
+    fun hireOrSelectMechanic(mechanicId: String) {
+        val state = _uiState.value
+        val mech = MechanicCatalog.byId(mechanicId)
+        if (mech.id in state.progress.ownedMechanicIds) {
+            soundEngine.playCoin()
+            val updated = state.progress.copy(selectedMechanicId = mech.id)
+            storage.save(updated)
+            _uiState.update { it.copy(progress = updated, noticeMessage = "${mech.name} aktif di bengkel!") }
+            return
+        }
+        if (state.progress.coins < mech.hireCost) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Koin kurang! Butuh ${formatCoins(mech.hireCost)} Koin.") }
+            return
+        }
+        soundEngine.playUpgrade()
+        val updated = state.progress.copy(
+            coins = state.progress.coins - mech.hireCost,
+            ownedMechanicIds = state.progress.ownedMechanicIds + mech.id,
+            selectedMechanicId = mech.id,
+        )
+        storage.save(updated)
+        _uiState.update { it.copy(progress = updated, noticeMessage = "${mech.name} direkrut! Diskon bengkel -${(mech.discountFraction * 100).toInt()}%") }
+    }
+
+    fun hireOrSelectJockey(jockeyId: String) {
+        val state = _uiState.value
+        val j = JockeyCatalog.byId(jockeyId)
+        if (j.id in state.progress.ownedJockeyIds) {
+            soundEngine.playCoin()
+            val updated = state.progress.copy(selectedJockeyId = j.id)
+            storage.save(updated)
+            _uiState.update { it.copy(progress = updated, noticeMessage = "Joki aktif: ${j.name} (${j.weightKg}kg)") }
+            return
+        }
+        if (state.progress.coins < j.hireCost) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Koin kurang! Butuh ${formatCoins(j.hireCost)} Koin.") }
+            return
+        }
+        soundEngine.playUpgrade()
+        val updated = state.progress.copy(
+            coins = state.progress.coins - j.hireCost,
+            ownedJockeyIds = state.progress.ownedJockeyIds + j.id,
+            selectedJockeyId = j.id,
+        )
+        storage.save(updated)
+        _uiState.update { it.copy(progress = updated, noticeMessage = "${j.name} (${j.weightKg}kg) gabung tim!") }
+    }
+
+    fun selectSponsor(sponsorId: String) {
+        val state = _uiState.value
+        val sp = SponsorCatalog.byId(sponsorId)
+        if (state.progress.wins < sp.minWins || state.progress.tournamentWins < sp.minTournamentWins) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Belum memenuhi syarat: ${sp.tagline}") }
+            return
+        }
+        soundEngine.playUpgrade()
+        val updated = state.progress.copy(selectedSponsorId = sp.id)
+        storage.save(updated)
+        _uiState.update { it.copy(progress = updated, noticeMessage = "Sponsor aktif: ${sp.name} (+${formatCoins(sp.bonusPerWin)}/menang)") }
+    }
+
+    fun claimDailyMission(missionId: String) {
+        val state = _uiState.value
+        val today = DailyMissionCatalog.currentDayKey()
+        val mission = DailyMissionCatalog.missionsForDay(today).firstOrNull { it.id == missionId } ?: return
+        val prog = if (state.progress.dailyMissionDayKey == today) state.progress.dailyMissionProgress[missionId] ?: 0 else 0
+        val claimed = if (state.progress.dailyMissionDayKey == today) state.progress.dailyMissionClaimedIds else emptySet()
+        if (missionId in claimed || prog < mission.goal) return
+
+        soundEngine.playWin()
+        var fuelMap = state.progress.fuelRacesRemaining
+        val bonusMsg = mission.bonusFuelPack?.let { f ->
+            fuelMap = fuelMap + (f.key to ((fuelMap[f.key] ?: 0) + 2))
+            " + 2× ${f.shortLabel}"
+        } ?: ""
+        val updated = state.progress.copy(
+            coins = state.progress.coins + mission.rewardCoins,
+            fuelRacesRemaining = fuelMap,
+            dailyMissionDayKey = today,
+            dailyMissionClaimedIds = claimed + missionId,
+        )
+        storage.save(updated)
+        _uiState.update {
+            it.copy(progress = updated, noticeMessage = "Misi selesai! +${formatCoins(mission.rewardCoins)} Koin$bonusMsg")
+        }
+    }
+
     fun upgradeEngineSpec(bikeId: String) {
         val state = _uiState.value
         if (!state.isOwned(bikeId)) return
@@ -341,21 +681,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val nextTier = currentUp.engineSpecTier + 1
         if (nextTier > 5) return
         val nextSpec = EngineSpec.fromTier(nextTier)
-        if (state.progress.coins < nextSpec.upgradeCost) {
+        val cost = state.discountedCost(nextSpec.upgradeCost)
+        if (state.progress.coins < cost) {
             soundEngine.playFalseStart()
             _uiState.update { it.copy(noticeMessage = "Koin kurang buat naik ke ${nextSpec.displayName}!") }
             return
         }
         soundEngine.playUpgrade()
         val bike = BikeCatalog.byId(bikeId)
+        val engBike = state.progress.swappedEngineBikeOf(bikeId) ?: bike
         val updatedUp = currentUp.withEngineTier(nextTier)
         val updatedProgress = state.progress.copy(
-            coins = state.progress.coins - nextSpec.upgradeCost,
+            coins = state.progress.coins - cost,
             upgradesByBike = state.progress.upgradesByBike + (bikeId to updatedUp),
         )
         storage.save(updatedProgress)
         _uiState.update {
-            it.copy(progress = updatedProgress, noticeMessage = "${updatedUp.displaySpecLabel(bike)} (${updatedUp.effectiveCc(bike)}cc)!")
+            it.copy(progress = updatedProgress, noticeMessage = "${updatedUp.displaySpecLabel(engBike)} (${updatedUp.effectiveCc(engBike)}cc)!")
         }
     }
 
@@ -366,7 +708,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val currentUp = state.upgradesOf(bikeId)
         val currentLvl = currentUp.levelOf(part)
         if (currentLvl >= 5) return
-        val cost = part.costForNextLevel(currentLvl)
+        val cost = state.discountedCost(part.costForNextLevel(currentLvl))
         if (state.progress.coins < cost) {
             soundEngine.playFalseStart()
             _uiState.update { it.copy(noticeMessage = "Koin kurang buat upgrade ${part.titleFor(bike)}!") }
@@ -391,7 +733,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val state = _uiState.value
         val targetId = forBikeId ?: state.browsingBike.id.takeIf { state.isOwned(it) } ?: state.progress.selectedBikeId
+        val bike = BikeCatalog.byId(targetId)
         val distance = state.selectedDistance
+
+        // Sleep engine class restriction: only OFFICIAL_DRAG, TOURNAMENT, FFA_CLASS, GHOST!
+        if (bike.isSleepEngine && mode != RaceMode.OFFICIAL_DRAG && mode != RaceMode.TOURNAMENT && mode != RaceMode.FFA_CLASS && mode != RaceMode.GHOST) {
+            soundEngine.playFalseStart()
+            _uiState.update {
+                it.copy(noticeMessage = "Motor Rangka Rebah khusus Drag Resmi, Turnamen, atau Kelas FFA!")
+            }
+            return
+        }
 
         if (mode == RaceMode.GHOST && state.progress.ghostFor(targetId, distance) == null) {
             soundEngine.playFalseStart()
@@ -409,9 +761,56 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _raceSnapshot.value = buildSnapshot(mode = mode, bikeId = targetId, distance = distance)
     }
 
+    fun startTeam2v2() {
+        val state = _uiState.value
+        val targetId = state.browsingBike.id.takeIf { state.isOwned(it) } ?: state.progress.selectedBikeId
+        val bike = BikeCatalog.byId(targetId)
+        if (bike.isSleepEngine) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Rangka Rebah nggak boleh ikut Balap Tim 2v2! Pilih motor harian/sport.") }
+            return
+        }
+        val pool = RivalCatalog.profiles.shuffled()
+        val mate = pool.getOrElse(0) { RivalCatalog.profiles.first() }
+        val e1 = pool.getOrElse(1) { RivalCatalog.profiles.last() }
+        val e2 = pool.getOrElse(2) { RivalCatalog.profiles.first() }
+        val match = TeamMatchState(
+            teammateName = mate.name,
+            teammateBikeId = mate.bikeId,
+            enemy1Name = e1.name,
+            enemy2Name = e2.name,
+            enemy2BikeId = e2.bikeId,
+            currentRaceIndex = 0,
+        )
+        _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = null) }
+        _raceSnapshot.value = buildSnapshot(
+            mode = RaceMode.TEAM_2V2,
+            bikeId = targetId,
+            distance = state.selectedDistance,
+            teamMatchState = match,
+        )
+    }
+
+    fun startNextTeamLeg() {
+        val snap = _raceSnapshot.value
+        val match = snap.teamMatchState ?: return goBackToGarage()
+        if (match.isSeriesFinished) return startTeam2v2()
+        _raceSnapshot.value = buildSnapshot(
+            mode = RaceMode.TEAM_2V2,
+            bikeId = snap.playerBike.id,
+            distance = snap.distance,
+            teamMatchState = match,
+        )
+    }
+
     fun startCareerStage(stage: CareerStage) {
         val state = _uiState.value
         val bikeId = state.browsingBike.id.takeIf { state.isOwned(it) } ?: state.progress.selectedBikeId
+        if (BikeCatalog.byId(bikeId).isSleepEngine) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Mode Karir nggak boleh pakai Rangka Rebah! Pilih motor jalanan.") }
+            return
+        }
         _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = null) }
         _raceSnapshot.value = buildSnapshot(
             mode = RaceMode.CAREER,
@@ -445,9 +844,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         when (snap.mode) {
             RaceMode.CAREER -> snap.careerStage?.let { startCareerStage(it) } ?: goBackToGarage()
             RaceMode.TOURNAMENT -> openTournament()
+            RaceMode.TEAM_2V2 -> if (snap.teamMatchState?.isSeriesFinished == false) startNextTeamLeg() else startTeam2v2()
             else -> startNewRace(snap.mode, snap.playerBike.id)
         }
     }
+
+    fun startReplay() { _raceSnapshot.update { raceEngine.startReplay(it) } }
+    fun setReplaySpeed(speed: Float) { _raceSnapshot.update { raceEngine.setReplaySpeed(it, speed) } }
+    fun toggleReplayPause() { _raceSnapshot.update { raceEngine.toggleReplayPause(it) } }
+    fun closeReplay() { _raceSnapshot.update { raceEngine.stopReplay(it) } }
 
     fun triggerPoliceChaseIfPending() {
         _raceSnapshot.update { snap ->
@@ -554,6 +959,52 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            // Sponsor bonus per win
+            if (result.won) {
+                coins += state.progress.activeSponsor.bonusPerWin
+            }
+
+            // 2v2 Team Match series completion reward
+            val teamState = result.teamMatchState
+            if (result.mode == RaceMode.TEAM_2V2 && teamState != null && teamState.isSeriesFinished) {
+                if (teamState.playerTeamWon) {
+                    coins += 1800
+                    notice = "TIM MENANG ${teamState.playerTeamScore}-${teamState.enemyTeamScore}! +1.800 Koin!"
+                } else {
+                    notice = "TIM KALAH ${teamState.playerTeamScore}-${teamState.enemyTeamScore}."
+                }
+            }
+
+            // Deduct 1 race from paid fuel pack if equipped
+            val usedFuel = state.progress.equippedFuelOf(racedBike.id)
+            var nextFuelStock = state.progress.fuelRacesRemaining
+            var nextEquippedFuel = state.progress.equippedFuelByBike
+            if (!usedFuel.isFree) {
+                val left = (state.progress.fuelStockOf(usedFuel) - 1).coerceAtLeast(0)
+                nextFuelStock = nextFuelStock + (usedFuel.key to left)
+                if (left <= 0) {
+                    nextEquippedFuel = nextEquippedFuel + (racedBike.id to FuelType.BENSIN)
+                }
+            }
+
+            // Daily mission progress tracking
+            val today = DailyMissionCatalog.currentDayKey()
+            val prevProg = if (state.progress.dailyMissionDayKey == today) state.progress.dailyMissionProgress.toMutableMap() else mutableMapOf()
+            val prevClaimed = if (state.progress.dailyMissionDayKey == today) state.progress.dailyMissionClaimedIds else emptySet()
+            val engBike = state.progress.swappedEngineBikeOf(racedBike.id) ?: racedBike
+            fun bump(id: String) { prevProg[id] = (prevProg[id] ?: 0) + 1 }
+            if (result.won) bump("win_any")
+            if (result.won && racedBike.isBebek) bump("win_bebek")
+            if (!result.falseStart && !result.engineBlown && result.distance == RaceDistance.M201 && result.playerTimeSec in 0.1f..7.99f) bump("sub8_201")
+            if (result.won && result.betCoins > 0) bump("win_bet")
+            if (engBike.isTwoStroke || racedBike.isTwoStroke) bump("race_2t")
+            if (result.won && result.mode == RaceMode.OFFICIAL_DRAG) bump("win_official")
+            if (teamState != null && teamState.isSeriesFinished && teamState.playerTeamWon) bump("win_team")
+            if (racedBike.isSleepEngine) bump("race_sleep")
+
+            // Rotate Used Market listings after every race!
+            val newListings = UsedMarketGenerator.generateListings(6)
+
             var updated = state.progress.copy(
                 coins = coins,
                 ownedBikeIds = owned,
@@ -561,6 +1012,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 careerClearedStageIds = cleared,
                 tournamentWins = tourWins,
                 activeTournament = tourState,
+                fuelRacesRemaining = nextFuelStock,
+                equippedFuelByBike = nextEquippedFuel,
+                usedMarketListings = newListings,
+                dailyMissionDayKey = today,
+                dailyMissionProgress = prevProg,
+                dailyMissionClaimedIds = prevClaimed,
                 wins = state.progress.wins + if (result.won) 1 else 0,
                 losses = state.progress.losses + if (!result.won) 1 else 0,
             )

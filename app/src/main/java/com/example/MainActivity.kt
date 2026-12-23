@@ -16,8 +16,11 @@ import com.example.ui.AppScreen
 import com.example.ui.GameViewModel
 import com.example.ui.screens.CareerScreen
 import com.example.ui.screens.GarageScreen
+import com.example.ui.screens.PhotoModeScreen
 import com.example.ui.screens.RaceScreen
+import com.example.ui.screens.TeamAndMissionsScreen
 import com.example.ui.screens.TournamentScreen
+import com.example.ui.screens.UsedMarketScreen
 import com.example.ui.screens.WorkshopScreen
 import com.example.ui.theme.MyApplicationTheme
 
@@ -46,6 +49,10 @@ class MainActivity : ComponentActivity() {
                         onOpenWorkshop = viewModel::openWorkshop,
                         onOpenCareer = viewModel::openCareer,
                         onOpenTournament = viewModel::openTournament,
+                        onOpenMarket = viewModel::openMarket,
+                        onOpenTeam = viewModel::openTeam,
+                        onOpenPhotoMode = viewModel::openPhotoMode,
+                        onStartTeam2v2 = viewModel::startTeam2v2,
                         onStartRace = { mode -> viewModel.startNewRace(mode = mode) },
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
@@ -60,6 +67,11 @@ class MainActivity : ComponentActivity() {
                         onResetTuning = viewModel::resetBikeTuning,
                         onUpdateCustom = viewModel::updateBikeCustomization,
                         onSelectTireCompound = viewModel::buyOrSelectTireCompound,
+                        onSwapEngine = viewModel::swapEngine,
+                        onRestoreStockEngine = viewModel::restoreStockEngine,
+                        onSelectFuel = viewModel::selectFuel,
+                        onBuyFuelPack = viewModel::buyFuelPack,
+                        onRepairCondition = viewModel::repairBikeCondition,
                         onStartRace = { viewModel.startNewRace(forBikeId = uiState.browsingBike.id) },
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
@@ -76,6 +88,32 @@ class MainActivity : ComponentActivity() {
                         onBack = viewModel::goBackToGarage,
                         onPlayMatch = viewModel::startTournamentMatch,
                         onNewTournament = viewModel::resetTournament,
+                    )
+
+                    AppScreen.MARKET -> UsedMarketScreen(
+                        uiState = uiState,
+                        onBack = viewModel::goBackToGarage,
+                        onBuyListing = viewModel::buyUsedBike,
+                        onSellBike = viewModel::sellOwnedBike,
+                        onRefreshMarket = viewModel::refreshUsedMarket,
+                        onClearNotice = viewModel::clearNotice,
+                    )
+
+                    AppScreen.TEAM -> TeamAndMissionsScreen(
+                        uiState = uiState,
+                        onBack = viewModel::goBackToGarage,
+                        onSetTeamName = viewModel::setTeamName,
+                        onSelectMechanic = viewModel::hireOrSelectMechanic,
+                        onSelectJockey = viewModel::hireOrSelectJockey,
+                        onSelectSponsor = viewModel::selectSponsor,
+                        onClaimMission = viewModel::claimDailyMission,
+                        onClearNotice = viewModel::clearNotice,
+                    )
+
+                    AppScreen.PHOTO -> PhotoModeScreen(
+                        uiState = uiState,
+                        onBack = viewModel::goBackToGarage,
+                        onSetTeamName = viewModel::setTeamName,
                     )
 
                     AppScreen.RACE -> RaceScreen(
@@ -100,6 +138,10 @@ class MainActivity : ComponentActivity() {
                         onActivateNitro = viewModel::activateNitro,
                         onTriggerPoliceChase = viewModel::triggerPoliceChaseIfPending,
                         onSwitchPoliceLane = viewModel::switchPoliceLane,
+                        onStartReplay = viewModel::startReplay,
+                        onSetReplaySpeed = viewModel::setReplaySpeed,
+                        onToggleReplayPause = viewModel::toggleReplayPause,
+                        onCloseReplay = viewModel::closeReplay,
                         onRaceAgain = viewModel::raceAgainFromCurrentSnapshot,
                         onBackToGarage = viewModel::goBackToGarage,
                         onToggleMute = viewModel::toggleMute,

@@ -1,5 +1,7 @@
 package com.example.ui.canvas
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -12,6 +14,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import com.example.data.BikeBodyStyle
 import com.example.data.BikeColorOption
 import com.example.data.BikeDefinition
@@ -23,6 +26,13 @@ import com.example.data.WheelStyle
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+private val teamStickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = android.graphics.Color.parseColor("#FFFFFF")
+    textAlign = Paint.Align.CENTER
+    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC)
+    isFakeBoldText = true
+}
 
 data class BikePose(
     val wheelAngleRad: Float = 0f,
@@ -157,6 +167,43 @@ private fun geometryFor(style: BikeBodyStyle): BikeGeometry = when (style) {
         exhaustTipX = -85f, exhaustTipY = -44f, headlightX = 68f, headlightY = -62f,
         taillightX = -78f, taillightY = -62f,
     )
+    // ── 6 Low-Stretched Sleep Engine (Rangka Rebah) Drag Silhouettes ──
+    BikeBodyStyle.SLEEP_MIO_200 -> BikeGeometry(
+        rearAxleX = -68f, frontAxleX = 66f, wheelRadius = 22f,
+        seatY = -36f, handleX = 42f, handleY = -55f, footX = -14f, footY = -16f,
+        exhaustTipX = -96f, exhaustTipY = -20f, headlightX = 56f, headlightY = -48f,
+        taillightX = -74f, taillightY = -38f,
+    )
+    BikeBodyStyle.SLEEP_BEAT_200 -> BikeGeometry(
+        rearAxleX = -69f, frontAxleX = 67f, wheelRadius = 22f,
+        seatY = -36f, handleX = 43f, handleY = -55f, footX = -14f, footY = -16f,
+        exhaustTipX = -97f, exhaustTipY = -21f, headlightX = 58f, headlightY = -47f,
+        taillightX = -75f, taillightY = -39f,
+    )
+    BikeBodyStyle.SLEEP_JUPITER_200 -> BikeGeometry(
+        rearAxleX = -70f, frontAxleX = 68f, wheelRadius = 22.5f,
+        seatY = -37f, handleX = 43f, handleY = -54f, footX = -18f, footY = -16f,
+        exhaustTipX = -98f, exhaustTipY = -21f, headlightX = 59f, headlightY = -47f,
+        taillightX = -77f, taillightY = -39f,
+    )
+    BikeBodyStyle.SLEEP_MIO_250 -> BikeGeometry(
+        rearAxleX = -72f, frontAxleX = 70f, wheelRadius = 23f,
+        seatY = -35f, handleX = 44f, handleY = -53f, footX = -18f, footY = -15f,
+        exhaustTipX = -102f, exhaustTipY = -20f, headlightX = 61f, headlightY = -46f,
+        taillightX = -79f, taillightY = -37f,
+    )
+    BikeBodyStyle.SLEEP_SATRIA_250 -> BikeGeometry(
+        rearAxleX = -73f, frontAxleX = 71f, wheelRadius = 23f,
+        seatY = -36f, handleX = 46f, handleY = -52f, footX = -20f, footY = -15f,
+        exhaustTipX = -103f, exhaustTipY = -21f, headlightX = 63f, headlightY = -46f,
+        taillightX = -80f, taillightY = -38f,
+    )
+    BikeBodyStyle.SLEEP_FFA_300 -> BikeGeometry(
+        rearAxleX = -76f, frontAxleX = 74f, wheelRadius = 23.5f,
+        seatY = -34f, handleX = 48f, handleY = -50f, footX = -22f, footY = -15f,
+        exhaustTipX = -108f, exhaustTipY = -19f, headlightX = 66f, headlightY = -44f,
+        taillightX = -84f, taillightY = -36f,
+    )
 }
 
 /**
@@ -222,9 +269,14 @@ fun DrawScope.drawDetailedBike(
             )
         }
 
-        // Front & Rear Wheels with visible Rim Color, Style Override & Tire Width/Sidewall upgrades!
-        drawWheel(g.rearAxleX, -g.wheelRadius, g.wheelRadius, effectiveWheelStyle, pose.wheelAngleRad, isFront = false, vis = vis, isGhost = pose.isGhost)
-        drawWheel(g.frontAxleX, -g.wheelRadius, g.wheelRadius, effectiveWheelStyle, pose.wheelAngleRad, isFront = true, vis = vis, isGhost = pose.isGhost)
+        // Front & Rear Wheels (Sleep Engine uses wide rear drag slick + skinny small front wheel!)
+        if (bike.isSleepEngine) {
+            drawWheel(g.rearAxleX, -g.wheelRadius, g.wheelRadius, WheelStyle.CAST_SPORT, pose.wheelAngleRad, isFront = false, vis = vis, isGhost = pose.isGhost, customTireThick = 9.8f)
+            drawWheel(g.frontAxleX, -16.5f, 16.5f, WheelStyle.SPOKE, pose.wheelAngleRad * 1.32f, isFront = true, vis = vis, isGhost = pose.isGhost, customTireThick = 3.8f)
+        } else {
+            drawWheel(g.rearAxleX, -g.wheelRadius, g.wheelRadius, effectiveWheelStyle, pose.wheelAngleRad, isFront = false, vis = vis, isGhost = pose.isGhost)
+            drawWheel(g.frontAxleX, -g.wheelRadius, g.wheelRadius, effectiveWheelStyle, pose.wheelAngleRad, isFront = true, vis = vis, isGhost = pose.isGhost)
+        }
 
         // Front telescopic fork
         val forkColor = if (bike.bodyStyle == BikeBodyStyle.MX_KING || bike.bodyStyle == BikeBodyStyle.AEROX) {
@@ -322,6 +374,13 @@ fun DrawScope.drawDetailedBike(
             BikeBodyStyle.PCX -> drawPcxBody(bodyBrush, accent)
             BikeBodyStyle.RX_KING -> drawRxKingBody(bodyBrush, accent)
             BikeBodyStyle.NSR_150 -> drawNsr150Body(bodyBrush, accent)
+            BikeBodyStyle.SLEEP_MIO_200,
+            BikeBodyStyle.SLEEP_BEAT_200,
+            BikeBodyStyle.SLEEP_JUPITER_200,
+            BikeBodyStyle.SLEEP_MIO_250,
+            BikeBodyStyle.SLEEP_SATRIA_250,
+            BikeBodyStyle.SLEEP_FFA_300,
+            -> drawSleepEngineBody(g, bike.bodyStyle, bodyBrush, accent, primary)
         }
 
         // Custom seat color overlay
@@ -329,25 +388,32 @@ fun DrawScope.drawDetailedBike(
             val seatTint = if (pose.isGhost) Color(0xFF00E5FF).copy(alpha = 0.5f) else custom.seatColor.color
             drawRoundRect(
                 color = seatTint,
-                topLeft = Offset(g.rearAxleX - 4f, g.seatY - 8f),
-                size = Size(50f, 10f),
-                cornerRadius = CornerRadius(5f, 5f),
+                topLeft = Offset(g.rearAxleX - 4f, g.seatY - (if (bike.isSleepEngine) 4f else 8f)),
+                size = Size(if (bike.isSleepEngine) 56f else 50f, if (bike.isSleepEngine) 6f else 10f),
+                cornerRadius = CornerRadius(4f, 4f),
             )
         }
 
         // Custom Body Decal / Striping overlay!
         drawCustomDecal(g, custom.decal, accent)
 
-        // Front fender
-        drawArc(
-            color = primary,
-            startAngle = 215f,
-            sweepAngle = 82f,
-            useCenter = false,
-            topLeft = Offset(g.frontAxleX - g.wheelRadius - 5f, -g.wheelRadius * 2f - 5f),
-            size = Size((g.wheelRadius + 5f) * 2f, (g.wheelRadius + 5f) * 2f),
-            style = Stroke(width = 5.5f, cap = StrokeCap.Round),
-        )
+        // Team Name Sticker Decal on bike body!
+        if (vis.teamNameSticker.isNotBlank() && !pose.isGhost) {
+            drawTeamNameSticker(g, vis.teamNameSticker, bike.isSleepEngine, accent)
+        }
+
+        // Front fender (minimal/absent on stripped Sleep Engine dragsters)
+        if (!bike.isSleepEngine) {
+            drawArc(
+                color = primary,
+                startAngle = 215f,
+                sweepAngle = 82f,
+                useCenter = false,
+                topLeft = Offset(g.frontAxleX - g.wheelRadius - 5f, -g.wheelRadius * 2f - 5f),
+                size = Size((g.wheelRadius + 5f) * 2f, (g.wheelRadius + 5f) * 2f),
+                style = Stroke(width = 5.5f, cap = StrokeCap.Round),
+            )
+        }
 
         // Handlebar & optional Mirrors (toggleable in Kustom Bodi!)
         drawLine(
@@ -589,9 +655,10 @@ private fun DrawScope.drawWheel(
     isFront: Boolean,
     vis: BikeVisualUpgrades,
     isGhost: Boolean = false,
+    customTireThick: Float? = null,
 ) {
     val gAlpha = if (isGhost) 0.45f else 1f
-    val tireThick = 5.8f + (vis.tireLevel - 1) * 0.9f
+    val tireThick = customTireThick ?: (5.8f + (vis.tireLevel - 1) * 0.9f)
     val rimRadius = radius - tireThick * 0.48f
 
     drawCircle(
@@ -1033,6 +1100,125 @@ private fun DrawScope.drawNsr150Body(body: Brush, accent: Color) {
         moveTo(-58f, -64f); lineTo(-10f, -56f); lineTo(-12f, -49f); lineTo(-54f, -56f); close()
     }
     drawPath(seat, Color(0xFF0F172A))
+}
+
+private fun DrawScope.drawSleepEngineBody(
+    g: BikeGeometry,
+    style: BikeBodyStyle,
+    body: Brush,
+    accent: Color,
+    primary: Color,
+) {
+    val isFfa = style == BikeBodyStyle.SLEEP_FFA_300
+    val is250 = style == BikeBodyStyle.SLEEP_MIO_250 || style == BikeBodyStyle.SLEEP_SATRIA_250 || isFfa
+    val frameColor = if (isFfa) Color(0xFFF59E0B) else Color(0xFFE2E8F0)
+
+    // Rear wheelie bar extending far back with small caster wheel
+    drawLine(Color(0xFF94A3B8), Offset(g.rearAxleX, -g.wheelRadius), Offset(g.rearAxleX - 38f, -9f), strokeWidth = 3.2f, cap = StrokeCap.Round)
+    drawLine(Color(0xFF64748B), Offset(g.rearAxleX + 10f, g.seatY + 6f), Offset(g.rearAxleX - 36f, -9f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+    drawCircle(Color(0xFF0F172A), radius = 4.6f, center = Offset(g.rearAxleX - 38f, -6f))
+    drawCircle(accent, radius = 2.0f, center = Offset(g.rearAxleX - 38f, -6f))
+
+    // Low stretched tubular truss frame (rangka rebah)
+    drawLine(frameColor, Offset(g.rearAxleX, -g.wheelRadius), Offset(8f, -26f), strokeWidth = 4.6f, cap = StrokeCap.Round)
+    drawLine(frameColor, Offset(g.rearAxleX + 10f, g.seatY + 2f), Offset(g.handleX, g.handleY + 12f), strokeWidth = 4.8f, cap = StrokeCap.Round)
+    drawLine(frameColor, Offset(-20f, g.seatY + 4f), Offset(28f, -24f), strokeWidth = 4.0f, cap = StrokeCap.Round)
+    drawLine(frameColor, Offset(28f, -24f), Offset(g.handleX + 4f, g.handleY + 12f), strokeWidth = 4.2f, cap = StrokeCap.Round)
+
+    // Exposed laid-down horizontal racing engine block + oversized carb/throttle velocity stack
+    drawRoundRect(
+        color = Color(0xFF94A3B8),
+        topLeft = Offset(-24f, -28f),
+        size = Size(if (is250) 48f else 42f, 18f),
+        cornerRadius = CornerRadius(4f, 4f),
+    )
+    for (i in 0..4) {
+        drawLine(Color(0xFF1E293B), Offset(-20f + i * 8f, -28f), Offset(-20f + i * 8f, -10f), strokeWidth = 1.6f)
+    }
+    // Red/gold CNC velocity stack funnel pointing back
+    drawRoundRect(
+        color = if (isFfa) Color(0xFF00E5FF) else Color(0xFFEF4444),
+        topLeft = Offset(-32f, -34f),
+        size = Size(12f, 9f),
+        cornerRadius = CornerRadius(3f, 3f),
+    )
+
+    // Tiny drag fuel cell / tank
+    val tank = Path().apply {
+        moveTo(-6f, g.seatY + 2f)
+        lineTo(14f, g.seatY - 12f)
+        lineTo(36f, g.seatY - 10f)
+        lineTo(38f, g.seatY + 2f)
+        close()
+    }
+    drawPath(tank, body)
+    drawLine(accent, Offset(2f, g.seatY - 5f), Offset(32f, g.seatY - 5f), strokeWidth = 2.6f, cap = StrokeCap.Round)
+
+    // Minimalist side fairing / number cowling depending on model
+    if (style == BikeBodyStyle.SLEEP_BEAT_200 || style == BikeBodyStyle.SLEEP_MIO_200 || style == BikeBodyStyle.SLEEP_MIO_250) {
+        val cowl = Path().apply {
+            moveTo(28f, -28f)
+            lineTo(38f, -52f)
+            lineTo(54f, -49f)
+            lineTo(44f, -24f)
+            close()
+        }
+        drawPath(cowl, body)
+    } else {
+        val nose = Path().apply {
+            moveTo(32f, -42f)
+            lineTo(58f, -48f)
+            lineTo(62f, -38f)
+            lineTo(38f, -32f)
+            close()
+        }
+        drawPath(nose, body)
+    }
+
+    // Flat ultra-thin drag seat flush on top of stretched rails
+    drawRoundRect(
+        color = Color(0xFF0B0F19),
+        topLeft = Offset(g.rearAxleX - 4f, g.seatY - 4f),
+        size = Size(60f, 6.5f),
+        cornerRadius = CornerRadius(3f, 3f),
+    )
+    // Color accent rail stripe along seat tail
+    drawLine(primary, Offset(g.rearAxleX - 4f, g.seatY + 2f), Offset(g.rearAxleX + 26f, g.seatY + 2f), strokeWidth = 3f, cap = StrokeCap.Round)
+    // Short drag clip-on bar stem
+    drawLine(Color(0xFFCBD5E1), Offset(g.handleX + 2f, g.handleY + 12f), Offset(g.handleX, g.handleY), strokeWidth = 4f, cap = StrokeCap.Round)
+
+    // Exposed oil cooler / mini radiator up front for 250cc & FFA 300cc++
+    if (is250) {
+        drawRoundRect(Color(0xFF60A5FA).copy(alpha = 0.78f), Offset(32f, -29f), Size(10f, 16f), CornerRadius(2f, 2f))
+    }
+}
+
+private fun DrawScope.drawTeamNameSticker(
+    g: BikeGeometry,
+    rawName: String,
+    isSleepEngine: Boolean,
+    accent: Color,
+) {
+    val label = rawName.trim().take(12).uppercase()
+    if (label.isEmpty()) return
+    val x = if (isSleepEngine) 14f else (g.rearAxleX + 28f)
+    val y = if (isSleepEngine) g.seatY - 1f else g.seatY + 13f
+    drawRoundRect(
+        color = Color(0xCC090D16),
+        topLeft = Offset(x - 24f, y - 8f),
+        size = Size(48f, 11f),
+        cornerRadius = CornerRadius(2.5f, 2.5f),
+    )
+    drawRoundRect(
+        color = accent.copy(alpha = 0.85f),
+        topLeft = Offset(x - 24f, y - 8f),
+        size = Size(48f, 11f),
+        cornerRadius = CornerRadius(2.5f, 2.5f),
+        style = Stroke(width = 0.9f),
+    )
+    teamStickerPaint.textSize = if (label.length > 8) 5.8f else 7.0f
+    teamStickerPaint.color = android.graphics.Color.WHITE
+    drawContext.canvas.nativeCanvas.drawText(label, x, y + 0.5f, teamStickerPaint)
 }
 
 private fun lightenColor(c: Color, factor: Float): Color = Color(

@@ -6,6 +6,33 @@ enum class RaceMode(val key: String, val label: String, val allowPoliceChase: Bo
     CAREER("career", "Karir / Cerita", allowPoliceChase = true),
     TOURNAMENT("tournament", "Turnamen 16", allowPoliceChase = false),
     GHOST("ghost", "Lawan Ghost", allowPoliceChase = false),
+    FFA_CLASS("ffa", "Kelas FFA", allowPoliceChase = false),
+    TEAM_2V2("team_2v2", "Balap Tim 2v2", allowPoliceChase = false),
+}
+
+data class TeamRaceLegSummary(
+    val raceNumber: Int,
+    val playerPos: Int,
+    val teammatePos: Int,
+    val enemy1Pos: Int,
+    val enemy2Pos: Int,
+    val playerTeamPts: Int,
+    val enemyTeamPts: Int,
+)
+
+data class TeamMatchState(
+    val teammateName: String,
+    val teammateBikeId: String,
+    val enemy1Name: String,
+    val enemy2Name: String,
+    val enemy2BikeId: String,
+    val currentRaceIndex: Int = 0, // 0 = Race 1, 1 = Race 2
+    val playerTeamScore: Int = 0,
+    val enemyTeamScore: Int = 0,
+    val legs: List<TeamRaceLegSummary> = emptyList(),
+) {
+    val isSeriesFinished: Boolean get() = legs.size >= 2
+    val playerTeamWon: Boolean get() = playerTeamScore >= enemyTeamScore
 }
 
 enum class RivalStyle(
@@ -76,7 +103,17 @@ object RivalCatalog {
         RivalProfile("r_koko", "Koko Jambret", "Raja Nguook", "rx_king", RivalStyle.TWO_STROKE_BEAST, 0),
     )
 
-    fun byId(id: String): RivalProfile = profiles.firstOrNull { it.id == id } ?: profiles.first()
+    val sleepProfiles: List<RivalProfile> = listOf(
+        RivalProfile("rs_mio200", "Aji Tidur", "Sleep 200", "sleep_mio_200", RivalStyle.LAUNCH_PRO, 0),
+        RivalProfile("rs_beat200", "Rama Ceper", "Beat Rebahan", "sleep_beat_200", RivalStyle.RECKLESS_FALSE, 1),
+        RivalProfile("rs_jup200", "Nanda Bebek", "Jupie Rebah", "sleep_jupiter_200", RivalStyle.BALANCED, 0),
+        RivalProfile("rs_mio250", "Bintang 250", "Piston 70", "sleep_mio_250", RivalStyle.TOP_END_KING, 2),
+        RivalProfile("rs_fu250", "Fajar DOHC", "FU Rebah", "sleep_satria_250", RivalStyle.TOP_END_KING, 1),
+        RivalProfile("rs_ffa300", "Dewa FFA", "Monster 300++", "sleep_ffa_300", RivalStyle.TOP_END_KING, 0),
+    )
+
+    fun byId(id: String): RivalProfile =
+        (profiles + sleepProfiles).firstOrNull { it.id == id } ?: profiles.first()
 }
 
 object CareerCatalog {

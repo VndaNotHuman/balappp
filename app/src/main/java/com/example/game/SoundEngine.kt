@@ -31,6 +31,9 @@ class SoundEngine {
     @Volatile private var targetEngineVolume: Float = 0f
     @Volatile private var targetIsManual: Boolean = false
     @Volatile private var targetIsTwoStroke: Boolean = false
+    @Volatile private var targetIsSleepEngine: Boolean = false
+    @Volatile private var targetEngineCc: Int = 110
+    @Volatile private var targetExhaustLevel: Int = 1
 
     private val engineRunning = AtomicBoolean(false)
     private var engineThread: Thread? = null
@@ -41,7 +44,8 @@ class SoundEngine {
     private val beepRed: ShortArray by lazy { generateTone(460.0, 0.16, 0.42, squareMix = 0.25) }
     private val beepYellow: ShortArray by lazy { generateTone(620.0, 0.16, 0.44, squareMix = 0.25) }
     private val beepGreen: ShortArray by lazy { generateGoHorn(0.34, 0.50) }
-    private val shiftPop: ShortArray by lazy { generatePop(0.12, 0.50) }
+    private val shiftPop: ShortArray by lazy { generatePop(0.12, 0.52) }
+    private val backfirePop: ShortArray by lazy { generatePop(0.16, 0.68, startFreq = 165.0) }
     private val clutchSnap: ShortArray by lazy { generatePop(0.09, 0.56, startFreq = 260.0) }
     private val nitroWhoosh: ShortArray by lazy { generateWhoosh(0.60, 0.48) }
     private val buzzerBad: ShortArray by lazy { generateTone(160.0, 0.38, 0.50, squareMix = 0.72) }
@@ -98,6 +102,16 @@ class SoundEngine {
                     val gasOn = targetGasActive
                     val nitroOn = targetNitroActive
                     val manualBike = targetIsManual
+                    val twoStroke = targetIsTwoStroke
+                    val sleepBike = targetIsSleepEngine
+                    val cc = targetEngineCc.coerceIn(100, 380).toDouble()
+                    val exhaustLvl = targetExhaustLevel.coerceIn(1, 5)
+
+                    // Big CC drops pitch deeper and adds bass + roughness + loudness!
+                    val ccNorm = ((cc - 110.0) / 210.0).coerceIn(0.0, 1.0)
+                    val bassScale = 1.0 - ccNorm * 0.34
+                    val roughness = 0.12 + ccNorm * 0.42 + (if (sleepBike) 0.32 else 0.0) + (exhaustLvl - 1) * 0.06
+                    val loudnessBoost = 0.86 + ccNorm * 0.32 + (exhaustLvl - 1) * 0.065 + (if (sleepBike) 0.18 else 0.0)
 
                     for (i in 0 until chunkSize) {
                         smoothedRpm += (goalRpm - smoothedRpm) * 0.0028
@@ -108,23 +122,29 @@ class SoundEngine {
                             continue
                         }
 
-                        val twoStroke = targetIsTwoStroke
-                        // Firing frequency mapped to authentic 4-stroke or sharper 2-stroke motorcycle sound
+                        // Firing frequency mapped authentically by engine type + CC!
                         val baseHz = when {
-                            twoStroke -> 68.0 + smoothedRpm * 215.0 + (if (nitroOn) 28.0 else 0.0)
-                            manualBike -> 42.0 + smoothedRpm * 168.0 + (if (nitroOn) 24.0 else 0.0)
-                            else -> 38.0 + smoothedRpm * 135.0 + (if (nitroOn) 20.0 else 0.0)
+                            twoStroke -> (72.0 + smoothedRpm * 235.0) * (0.94 - ccNorm * 0.14) + (if (nitroOn) 30.0 else 0.0)
+                            sleepBike -> (34.0 + smoothedRpm * 162.0) * bassScale + (if (nitroOn) 26.0 else 0.0)
+                            manualBike -> (42.0 + smoothedRpm * 176.0) * bassScale + (if (nitroOn) 24.0 else 0.0)
+                            else -> (39.0 + smoothedRpm * 138.0) * bassScale + (if (nitroOn) 20.0 else 0.0)
                         }
 
-                        // Idle "brebet" subtle modulation at low RPM
-                        val idlePulse = if (smoothedRpm < 0.25 && !gasOn) {
-                            0.72 + 0.28 * sin(subPhase * 2.0 * PI)
+                        // Idle "brebet" heavier modulation for big CC / sleep engines
+                        val idlePulse = if (smoothedRpm < 0.28 && !gasOn) {
+                            val depth = if (sleepBike) 0.46 else 0.26 + ccNorm * 0.16
+                            (1.0 - depth) + depth * sin(subPhase * 2.0 * PI)
                         } else 1.0
 
-                        // Over-rev limiter "rat-tat-tat" cut above 0.94 RPM!
+                        // Hard rev-limiter "BRAK-TAK-TAK" above 0.94 RPM when holding gas/geber!
                         val limiterCut = if (smoothedRpm > 0.94 && gasOn) {
-                            limiterCounter = (limiterCounter + 1) % 1400
-                            if (limiterCounter < 380) 0.18 else 1.0
+                            val period = if (sleepBike) 1150 else 1320
+                            limiterCounter = (limiterCounter + 1) % period
+                            when {
+                                limiterCounter < 240 -> 0.06
+                                limiterCounter in 240..360 -> 1.38 // sharp spark crack pop!
+                                else -> 1.0
+                            }
                         } else {
                             limiterCounter = 0
                             1.0
@@ -132,27 +152,26 @@ class SoundEngine {
 
                         phase += baseHz / sampleRate
                         if (phase >= 1.0) phase -= 1.0
-                        subPhase += 9.5 / sampleRate
+                        subPhase += (if (sleepBike) 11.5 else 9.0) / sampleRate
                         if (subPhase >= 1.0) subPhase -= 1.0
 
-                        // Blend fundamental sine, 2nd harmonic, sawtooth bite, and exhaust rasp noise
                         val pRad = phase * 2.0 * PI
+                        val subBass = sin(pRad * 0.5) * (0.28 * ccNorm + (if (sleepBike) 0.26 else 0.0))
                         val fundamental = sin(pRad)
-                        val harmonic2 = sin(pRad * 2.0) * 0.42
-                        val harmonic3 = sin(pRad * 3.0) * (if (gasOn) 0.24 else 0.10)
-                        val saw = (phase * 2.0 - 1.0) * (if (gasOn) 0.35 else 0.18)
+                        val harmonic2 = sin(pRad * 2.0) * (if (twoStroke) 0.56 else 0.42 + ccNorm * 0.12)
+                        val harmonic3 = sin(pRad * 3.0) * (if (twoStroke) 0.42 else if (gasOn) 0.26 else 0.10)
+                        val saw = (phase * 2.0 - 1.0) * (if (gasOn) 0.36 + roughness * 0.26 else 0.18)
 
                         noiseSeed = (noiseSeed * 1103515245L + 12345L) and 0x7fffffffL
                         val rasp = ((noiseSeed.toDouble() / 0x7fffffffL) * 2.0 - 1.0) *
-                            (if (nitroOn) 0.30 else if (gasOn) 0.13 else 0.05)
+                            (if (nitroOn) 0.34 else if (gasOn) 0.10 + roughness * 0.22 else 0.05)
 
-                        // Soft clip distortion for authentic knalpot racing character
-                        val raw = (fundamental * 0.65 + harmonic2 + harmonic3 + saw + rasp) *
-                            (if (gasOn) 1.35 else 0.85)
-                        val shaped = raw / (1.0 + kotlin.math.abs(raw) * 0.45)
+                        val drive = (if (gasOn) 1.35 + roughness * 0.55 else 0.85)
+                        val raw = (subBass + fundamental * 0.65 + harmonic2 + harmonic3 + saw + rasp) * drive
+                        val shaped = raw / (1.0 + kotlin.math.abs(raw) * 0.42)
 
-                        val throttleBoost = if (gasOn) 1.0 else 0.48
-                        val sample = shaped * smoothedVol * throttleBoost * idlePulse * limiterCut * 0.36
+                        val throttleBoost = if (gasOn) 1.0 else 0.46
+                        val sample = shaped * smoothedVol * throttleBoost * idlePulse * limiterCut * loudnessBoost * 0.34
                         buffer[i] = (sample * Short.MAX_VALUE)
                             .toInt()
                             .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
@@ -182,6 +201,9 @@ class SoundEngine {
         nitroActive: Boolean,
         isManual: Boolean,
         isTwoStroke: Boolean = false,
+        isSleepEngine: Boolean = false,
+        engineCc: Int = 110,
+        exhaustLevel: Int = 1,
         active: Boolean,
     ) {
         targetRpm = rpmNormalized
@@ -189,10 +211,13 @@ class SoundEngine {
         targetNitroActive = nitroActive
         targetIsManual = isManual
         targetIsTwoStroke = isTwoStroke
+        targetIsSleepEngine = isSleepEngine
+        targetEngineCc = engineCc
+        targetExhaustLevel = exhaustLevel
         targetEngineVolume = if (active && !isMuted) {
             when {
                 nitroActive -> 1.0f
-                gasActive -> 0.88f
+                gasActive -> 0.90f
                 else -> 0.44f
             }
         } else 0f
@@ -209,6 +234,7 @@ class SoundEngine {
     fun playCountdownYellow() = playAsync(beepYellow)
     fun playGreenGo() = playAsync(beepGreen)
     fun playShiftPop() = playAsync(shiftPop)
+    fun playBackfirePop() = playAsync(backfirePop)
     fun playClutchSnap() = playAsync(clutchSnap)
     fun playNitro() = playAsync(nitroWhoosh)
     fun playFalseStart() = playAsync(buzzerBad)
