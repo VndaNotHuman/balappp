@@ -40,6 +40,7 @@ import com.example.ui.screens.TeamAndMissionsScreen
 import com.example.ui.screens.TournamentScreen
 import com.example.ui.screens.TouringHubScreen
 import com.example.ui.screens.UsedMarketScreen
+import com.example.ui.screens.V7ModeHubScreen
 import com.example.ui.screens.WeekendEventScreen
 import com.example.ui.screens.WorkshopScreen
 import com.example.ui.theme.MyApplicationTheme
@@ -90,6 +91,29 @@ class MainActivity : ComponentActivity() {
                         onOpenStory = viewModel::openStory,
                         onOpenWeekendEvent = viewModel::openWeekendEvent,
                         onOpenTouring = viewModel::openTouring,
+                        onOpenV7Mode = viewModel::openV7ModeHub,
+                        onAcceptSelfOffer = viewModel::acceptSecondJockeySelfOffer,
+                        onDismissSelfOffer = viewModel::dismissSecondJockeySelfOffer,
+                        onDismissNotice = viewModel::clearNotice,
+                    )
+
+                    AppScreen.V7_MODE_HUB -> V7ModeHubScreen(
+                        state = uiState,
+                        onBack = viewModel::openPlayHub,
+                        onOpenBlackMarket = viewModel::openBlackMarket,
+                        onStartRace = viewModel::startV7ModeRace,
+                        onSetRainForecast = viewModel::setRainForecast,
+                        onRerollRandomBike = viewModel::rerollRandomBike,
+                        onFixRandomBike = viewModel::fixRandomBikeOneThing,
+                        onSetSpecClass = viewModel::setSpecBikeClass,
+                        onUpdateRelayLeg = viewModel::updateRelayLeg,
+                        onToggleRelayBigClass = viewModel::toggleRelayBigClass,
+                        onUpdateTeam3v3Slot = viewModel::updateTeam3v3Slot,
+                        onSetTrackKingSelection = viewModel::setTrackKingSelection,
+                        onCashOutTrackKing = viewModel::cashOutTrackKing,
+                        onStartNewBracket = viewModel::startNewBracket16,
+                        onStartNewSpecTourney = viewModel::startNewSpecTourney,
+                        onResolveSmuggledRaid = viewModel::resolveSmuggledRaid,
                         onDismissNotice = viewModel::clearNotice,
                     )
 
@@ -104,6 +128,8 @@ class MainActivity : ComponentActivity() {
                         onBuyUsedBike = viewModel::buyUsedBike,
                         onSellBike = viewModel::sellOwnedBike,
                         onRefreshUsed = viewModel::refreshUsedMarket,
+                        onBuyLicense = viewModel::buyLicense,
+                        onTestRide = viewModel::startTestRide,
                         onDismissNotice = viewModel::clearNotice,
                     )
 
@@ -120,6 +146,7 @@ class MainActivity : ComponentActivity() {
                         onOpenDealer = viewModel::openDealer,
                         onOpenPhotoMode = viewModel::openPhotoMode,
                         onOpenBasecamp = viewModel::openBasecamp,
+                        onBuyLicense = viewModel::buyLicense,
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
                     )
@@ -414,6 +441,9 @@ class MainActivity : ComponentActivity() {
                         onGiveJockeyInstruction = viewModel::giveJockeyInstruction,
                         onInstructJockeyDownshift = viewModel::instructJockeyDownshift,
                         onToggleManualShift = viewModel::toggleManualShiftMode,
+                        onToggleEnduranceWheelie = viewModel::toggleEnduranceJockeyWheelie,
+                        onEndurancePitStop = viewModel::performEndurancePitStop,
+                        onSetTeamTacticOrder = viewModel::setTeamTacticOrder,
                         onSelectDriverMode = viewModel::setRaceDriverMode,
                         onRaceAgain = viewModel::raceAgainFromCurrentSnapshot,
                         onBackToGarage = {

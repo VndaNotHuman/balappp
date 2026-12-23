@@ -21,6 +21,17 @@ enum class RaceMode(val key: String, val label: String, val allowPoliceChase: Bo
     ROOKIE_DEBUT("rookie_debut", "Debut Anak Baru", allowPoliceChase = false),
     DIRECT_NPC_DUEL("direct_npc", "Balap Langsung", allowPoliceChase = true),
     JOCKEY_SPAR("jockey_spar", "Latihan vs Joki", allowPoliceChase = false),
+    ESTAFET_3("estafet_3", "Estafet Tim 3 Leg", allowPoliceChase = false),
+    ELIMINATION("elimination", "Eliminasi 12 Motor", allowPoliceChase = false),
+    TRACK_KING("track_king", "Raja Trek", allowPoliceChase = false),
+    RANDOM_BIKE("random_bike", "Motor Acak", allowPoliceChase = false),
+    HEAVY_RAIN("heavy_rain", "Balap Hujan Deras", allowPoliceChase = false),
+    ENDURANCE_WHEELIE("endurance_wl", "Endurance Wheelie", allowPoliceChase = false),
+    SPEC_EQUAL("spec_equal", "Motor Sama Semua", allowPoliceChase = false),
+    BRACKET_16("bracket_16", "Bracket 16 Joki", allowPoliceChase = false),
+    TOURNAMENT_SPEC("tourney_spec", "Turnamen Motor Sama", allowPoliceChase = false),
+    TEAM_3V3("team_3v3", "Balapan 3 vs 3", allowPoliceChase = false),
+    SMUGGLED_CHAOS("smuggled_chaos", "Mode Selundupan", allowPoliceChase = false),
 }
 
 data class TeamRaceLegSummary(

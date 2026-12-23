@@ -85,12 +85,14 @@ enum class AppScreen {
     RARE_TIPS,
     MECHANIC_DUEL_SETUP,
     BLACK_MARKET,
+    V7_MODE_HUB,
 }
 
 data class MainUiState(
     val screen: AppScreen = AppScreen.MAIN_MENU,
     val progress: SavedProgress = SavedProgress(),
     val browsingBikeIndex: Int = 0,
+    val activeV7HubMode: RaceMode = RaceMode.ESTAFET_3,
     val noticeMessage: String? = null,
 ) {
     val browsingBike: BikeDefinition
@@ -487,7 +489,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } else if (bike.requiredLicenseTier > state.progress.unlockedLicenseLevel) {
             val req = LicenseCatalog.byLevel(bike.requiredLicenseTier)
             soundEngine.playFalseStart()
-            _uiState.update { it.copy(noticeMessage = "Butuh ${req.name}! (Rep ≥${req.reqReputation}, Turnamen ≥${req.reqTournamentWins}, Menang ≥${req.reqRaceWins})") }
+            _uiState.update { it.copy(noticeMessage = "Butuh ${req.name}! Reputasi ≥${req.reqReputation} ATAU bayar ${formatCoins(req.coinPrice)} Koin langsung di Dealer.") }
         } else {
             if (state.progress.coins < bike.price) {
                 soundEngine.playFalseStart()
@@ -1345,7 +1347,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     sj == null -> "Belum ada Joki Kedua! Rekrut dulu di menu TIM → JOKI."
                     sj.injuredRacesLeft > 0 -> "${sj.name} lagi cedera (${sj.injuredRacesLeft} balap lagi)."
                     sj.fatigue >= 85 -> "${sj.name} kecapekan (${sj.fatigue}%), istirahatin dulu!"
-                    bike.isBigBike && sj.maxCcAllowed < bike.stockCc -> "${sj.name} (${sj.trait.label}) nolak bawa motor di atas ${sj.maxCcAllowed}cc!"
                     else -> null
                 }
             }
@@ -1356,9 +1357,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     !rk.isGraduated -> "${rk.name} belum lulus jadi joki cadangan! Selesaikan latihannya di Basecamp."
                     bl.rakaInjuredRacesLeft > 0 -> "${rk.name} lagi cedera (${bl.rakaInjuredRacesLeft} balap)."
                     bl.rakaFatigue >= 85 -> "${rk.name} kecapekan (${bl.rakaFatigue}%), istirahatin dulu!"
-                    bike.id == "smuggle_superbike_1000" -> "${rk.name}: \"Nggak bang, Superbike 1000 Gelap ngeri banget!\""
-                    bike.id == "smuggle_satria_fu" -> "${rk.name}: \"Ampun bang, gua benci Satria FU Selundupan!\""
-                    bike.classTier.tier >= 3 -> "${rk.name}: \"Belum berani bawa 600cc ke atas bang, masih belajar!\""
                     else -> null
                 }
             }
@@ -1462,6 +1460,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun handleRaceCompleted(result: RaceResult, racedBike: BikeDefinition, frames: List<GhostFrame>) {
+        val snapDone = _raceSnapshot.value
+        if (snapDone.isTestRide) {
+            _uiState.update { it.copy(noticeMessage = "Test ride ${racedBike.shortName} selesai! Tanpa hadiah & motor aman.") }
+            return
+        }
         _uiState.update { state ->
             var coins = (state.progress.coins + result.coinsCreditedAtFinish).coerceAtLeast(0)
             var owned = state.progress.ownedBikeIds
@@ -2055,14 +2058,230 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-            // Track races vs transfer candidates for unlocking recruitment
+            // Track races vs transfer candidates — guaranteed progress so player hits 2/2 quickly!
             val nextRvs = nextJt.racesVsCandidate.toMutableMap()
-            TransferJockeyCatalog.all.forEach { c ->
-                if (result.mode == RaceMode.CITY_DUEL || result.mode == RaceMode.DIRECT_NPC_DUEL || result.mode == RaceMode.QUICK_RACE || result.mode == RaceMode.FFA_CLASS || result.mode == RaceMode.TOURNAMENT) {
-                    nextRvs[c.id] = (nextRvs[c.id] ?: 0) + (if (Random.nextFloat() < 0.45f) 1 else 0)
+            val pendingCandidates = TransferJockeyCatalog.all.filter { (nextRvs[it.id] ?: 0) < it.reqRacesAgainst }
+            if (pendingCandidates.isNotEmpty()) {
+                val chosen = pendingCandidates.first()
+                nextRvs[chosen.id] = (nextRvs[chosen.id] ?: 0) + 1
+                // Also chance to advance a second candidate
+                pendingCandidates.getOrNull(1)?.let { c2 ->
+                    if (Random.nextFloat() < 0.55f) nextRvs[c2.id] = (nextRvs[c2.id] ?: 0) + 1
                 }
             }
-            nextJt = nextJt.copy(racesVsCandidate = nextRvs)
+            var nextSelfOffer = nextJt.selfOfferCandidateId
+            if (nextJt.secondJockey == null && nextSelfOffer == null) {
+                val readyOffer = TransferJockeyCatalog.all.firstOrNull {
+                    (nextRvs[it.id] ?: 0) >= it.reqRacesAgainst &&
+                        it.id !in nextJt.dismissedSelfOfferIds &&
+                        it.id !in nextJt.releasedOrSoldIds
+                }
+                if (readyOffer != null) {
+                    nextSelfOffer = readyOffer.id
+                    nextJt = nextJt.copy(
+                        lastMessage = "${readyOffer.name}: \"Bang, tim lo butuh joki kedua nggak?\"",
+                    )
+                }
+            }
+            nextJt = nextJt.copy(racesVsCandidate = nextRvs, selfOfferCandidateId = nextSelfOffer)
+
+            // ── Seventh Big Update post-race records, titles & progression ──
+            var nextV7 = state.progress.v7
+            val isV7Mode = result.mode in setOf(
+                RaceMode.ESTAFET_3, RaceMode.ELIMINATION, RaceMode.TRACK_KING, RaceMode.RANDOM_BIKE,
+                RaceMode.HEAVY_RAIN, RaceMode.ENDURANCE_WHEELIE, RaceMode.SPEC_EQUAL, RaceMode.BRACKET_16,
+                RaceMode.TOURNAMENT_SPEC, RaceMode.TEAM_3V3, RaceMode.SMUGGLED_CHAOS,
+            )
+            // Raka big-bike & smuggled experience
+            if (snapDone.activeRookieDriver != null && (racedBike.isBigBike || BikeCatalog.isSmuggledFamily(racedBike.id))) {
+                val firstDone = nextV7.rakaFirstBigBikeDone
+                nextV7 = nextV7.copy(
+                    rakaBigBikeExp = nextV7.rakaBigBikeExp + 1,
+                    rakaFirstBigBikeDone = true,
+                )
+                if (!firstDone) {
+                    notice = "Raka: \"Dulu aku takut bang, sekarang gas aja!\" • Joki Permanen bangga!"
+                }
+            }
+            if (isV7Mode) {
+                val curRec = nextV7.recordOf(result.mode.key)
+                val nextWins = curRec.wins + (if (result.won) 1 else 0)
+                val nextPlays = curRec.plays + 1
+                var bestLbl = curRec.bestLabel
+                var bestSc = curRec.bestScore
+                val topKmh = snapDone.maxSpeedKmhRecorded
+                when (result.mode) {
+                    RaceMode.ESTAFET_3 -> {
+                        val gap = (snapDone.opponent.finishTimeSec ?: snapDone.raceTimeSec) - (snapDone.player.finishTimeSec ?: snapDone.raceTimeSec)
+                        val rel = nextV7.relay
+                        val nextCarry = rel.carryGapSec + gap
+                        val legDesc = "Leg ${rel.currentLeg + 1}: ${snapDone.activeDriverLabel} (${if (gap >= 0) "+${"%.2f".format(gap)}d" else "${"%.2f".format(gap)}d"})"
+                        val nextLeg = rel.currentLeg + 1
+                        val bonus = if (nextLeg >= 3 && nextCarry >= 0f) 1100 else if (nextLeg >= 3) 260 else 0
+                        coins += bonus
+                        nextV7 = nextV7.copy(
+                            relay = rel.copy(
+                                active = nextLeg < 3,
+                                currentLeg = if (nextLeg >= 3) 0 else nextLeg,
+                                carryGapSec = if (nextLeg >= 3) 0f else nextCarry,
+                                legSummaries = rel.legSummaries + legDesc,
+                                totalRewardCoins = rel.totalRewardCoins + bonus,
+                            ),
+                        )
+                        if (nextLeg >= 3 && nextCarry >= 0f && bestSc < 1) { bestSc = 1; bestLbl = "Juara Estafet" }
+                    }
+                    RaceMode.ELIMINATION -> {
+                        val pos = snapDone.eliminationPlayerEliminatedPos ?: if (result.won) 1 else 2
+                        val eReward = (13 - pos) * 95
+                        coins += eReward
+                        val sc = 13 - pos
+                        if (sc > bestSc) { bestSc = sc; bestLbl = "Posisi #$pos" }
+                    }
+                    RaceMode.TRACK_KING -> {
+                        val tk = nextV7.trackKing
+                        if (result.won) {
+                            val nextWave = tk.wave + 1
+                            val nextBank = tk.bankedCoins + (tk.currentChallenger?.rewardCoins ?: 450)
+                            val uses = tk.holderUsesByDriver.toMutableMap()
+                            uses[tk.selectedDriver.label] = (uses[tk.selectedDriver.label] ?: 0) + 1
+                            val topHolder = uses.maxByOrNull { it.value }?.key ?: tk.selectedDriver.label
+                            if (tk.wave > bestSc) { bestSc = tk.wave; bestLbl = "Wave ${tk.wave}" }
+                            val nextCh = V7Catalog.generateTrackKingChallenger(nextWave, racedBike, nextJt.releasedOrSoldIds)
+                            nextV7 = nextV7.copy(
+                                trackKing = tk.copy(
+                                    active = true, wave = nextWave, bankedCoins = nextBank,
+                                    bestWave = maxOf(tk.bestWave, tk.wave),
+                                    oilCarryPct = (tk.oilCarryPct - 9).coerceAtLeast(35),
+                                    driverFatigueCarry = (tk.driverFatigueCarry + 10).coerceAtMost(80),
+                                    holderName = topHolder, holderUsesByDriver = uses,
+                                    stolenByRival = false, currentChallenger = nextCh,
+                                    lastBanner = "Penantang Wave ${tk.wave} tumbang! Lanjut atau tarik ${formatCoins(nextBank)}?",
+                                ),
+                                unlockedTitles = if (tk.wave >= 4) nextV7.unlockedTitles + "Raja Trek" else nextV7.unlockedTitles,
+                            )
+                        } else {
+                            val consolation = (tk.bankedCoins * 0.45f).toInt()
+                            coins += consolation
+                            nextV7 = nextV7.copy(
+                                trackKing = tk.copy(
+                                    active = false, wave = 1, bankedCoins = 0, oilCarryPct = 100,
+                                    driverFatigueCarry = 0, currentChallenger = null,
+                                    lastBanner = "Kalah! Hadiah kepotong jadi ${formatCoins(consolation)} Koin.",
+                                ),
+                            )
+                        }
+                    }
+                    RaceMode.ENDURANCE_WHEELIE -> {
+                        val wlM = snapDone.endurancePlayerWheelieM.toInt()
+                        val bonus = wlM / 3 + (if (snapDone.endurancePitCount == 0) 280 else 0)
+                        coins += bonus
+                        if (wlM > bestSc) { bestSc = wlM; bestLbl = "${wlM}m Wheelie" }
+                    }
+                    RaceMode.BRACKET_16 -> {
+                        val br = nextV7.bracket
+                        if (result.won) {
+                            if (br.currentRound >= 3) {
+                                coins += 2800
+                                nextRw = nextRw.copy(playerReputation = (nextRw.playerReputation + 10).coerceAtMost(100))
+                                nextV7 = nextV7.copy(
+                                    bracket = br.copy(active = false, championCount = br.championCount + 1, lastGossip = "JUARA BRACKET 16! Tongkrongan heboh!"),
+                                    unlockedTitles = nextV7.unlockedTitles + "Juara Bracket",
+                                )
+                                bestSc = br.championCount + 1; bestLbl = "Juara ${bestSc}×"
+                            } else {
+                                coins += 450 + br.currentRound * 300
+                                val nr = br.currentRound + 1
+                                val npcs = br.participants.filterNot { it.isPlayer }.shuffled()
+                                val nxtCount = when (nr) { 1 -> 4; 2 -> 2; else -> 1 }
+                                val nextMatches = (0 until nxtCount).map { i ->
+                                    if (i == 0) BracketMatch(nr, 0, br.participants.first { it.isPlayer }, npcs[i])
+                                    else BracketMatch(nr, i, npcs[i * 2], npcs[i * 2 + 1], npcs[i * 2].id)
+                                }
+                                nextV7 = nextV7.copy(
+                                    bracket = br.copy(currentRound = nr, matches = nextMatches, carryFatigue = (br.carryFatigue + 10).coerceAtMost(70), lastGossip = "Lolos ke babak ${if (nr == 1) "8 Besar" else if (nr == 2) "Semifinal" else "FINAL"}!"),
+                                )
+                            }
+                        } else {
+                            val elimKey = snapDone.jockeyControlMode.key
+                            nextV7 = nextV7.copy(
+                                bracket = br.copy(active = false, eliminatedDriverKeys = br.eliminatedDriverKeys + elimKey, lastGossip = "Gugur di babak ${br.currentRound + 1}. Boleh ulang bracket baru!"),
+                            )
+                        }
+                    }
+                    RaceMode.TOURNAMENT_SPEC -> {
+                        val st = nextV7.specTourney
+                        val ptsAdd = if (result.won) 12 else 5
+                        val updatedEntries = st.entries.map { e ->
+                            if (e.isPlayer) e.copy(points = e.points + ptsAdd)
+                            else e.copy(points = e.points + (2 + Random.nextInt(9)))
+                        }.sortedByDescending { it.points }
+                        if (st.round >= 2) {
+                            val wonTourney = updatedEntries.firstOrNull()?.isPlayer == true
+                            if (wonTourney) {
+                                coins += 3200
+                                nextRw = nextRw.copy(playerReputation = (nextRw.playerReputation + 14).coerceAtMost(100))
+                                nextV7 = nextV7.copy(
+                                    specTourney = st.copy(active = false, entries = updatedEntries, championCount = st.championCount + 1, championBikeIds = st.championBikeIds + st.bikeId, lastSummary = "JUARA TURNAMEN MOTOR SAMA!"),
+                                    unlockedTitles = nextV7.unlockedTitles + "Juara Turnamen Motor Sama",
+                                )
+                                bestSc = st.championCount + 1; bestLbl = "Juara ${bestSc}×"
+                            } else {
+                                nextV7 = nextV7.copy(specTourney = st.copy(active = false, entries = updatedEntries, lastSummary = "Finish #${updatedEntries.indexOfFirst { it.isPlayer } + 1} di Final!"))
+                            }
+                        } else {
+                            coins += 350
+                            nextV7 = nextV7.copy(specTourney = st.copy(round = st.round + 1, entries = updatedEntries, lastSummary = "Lanjut babak ${if (st.round == 0) "Semifinal" else "FINAL"}!"))
+                        }
+                    }
+                    RaceMode.TEAM_3V3 -> {
+                        val t3 = nextV7.team3v3
+                        val teamWon = snapDone.team3v3ScorePlayer <= snapDone.team3v3ScoreEnemy
+                        if (teamWon) {
+                            coins += 950
+                            val comboKey = t3.slots.joinToString("-") { it.driver.label }
+                            val cMap = t3.comboWins.toMutableMap()
+                            cMap[comboKey] = (cMap[comboKey] ?: 0) + 1
+                            nextV7 = nextV7.copy(team3v3 = t3.copy(comboWins = cMap))
+                            if (cMap.values.maxOrNull() ?: 0 > bestSc) { bestSc = cMap.values.maxOrNull() ?: 1; bestLbl = "${bestSc}× Menang 3v3" }
+                        }
+                    }
+                    RaceMode.SMUGGLED_CHAOS -> {
+                        val sm = nextV7.smuggled
+                        val newWins = sm.wins + (if (result.won) 1 else 0)
+                        val newBestSpd = maxOf(sm.bestTopSpeedKmh, topKmh)
+                        val raidTriggered = Random.nextFloat() < 0.24f
+                        if (result.won) {
+                            coins += 4200
+                            nextRw = nextRw.copy(playerReputation = (nextRw.playerReputation + 15).coerceAtMost(100))
+                        } else {
+                            coins += 650
+                        }
+                        if (newBestSpd > bestSc) { bestSc = newBestSpd; bestLbl = "$newBestSpd km/j" }
+                        nextV7 = nextV7.copy(
+                            smuggled = sm.copy(
+                                wins = newWins,
+                                plays = sm.plays + 1,
+                                bestTopSpeedKmh = newBestSpd,
+                                strongestBeatenName = if (result.won) snapDone.opponentSetup.rivalName else sm.strongestBeatenName,
+                                raidPending = raidTriggered,
+                                raidBikeId = if (raidTriggered) racedBike.id else null,
+                                lastNotice = if (result.won) "Nama tim lo langsung diomongin di warkop!" else "Lawan ga ngotak! Coba lagi nanti.",
+                            ),
+                            unlockedTitles = if (newWins >= 3) nextV7.unlockedTitles + "Raja Selundupan" else nextV7.unlockedTitles,
+                        )
+                    }
+                    else -> {
+                        if (result.won) {
+                            coins += if (result.mode == RaceMode.HEAVY_RAIN) 780 else 580
+                            nextRw = nextRw.copy(playerReputation = (nextRw.playerReputation + if (result.mode == RaceMode.SPEC_EQUAL) 7 else 4).coerceAtMost(100))
+                        }
+                        if (topKmh > bestSc) { bestSc = topKmh; bestLbl = "$topKmh km/j" }
+                    }
+                }
+                val newRecs = nextV7.modeRecords.toMutableMap()
+                newRecs[result.mode.key] = ModeRecord(nextPlays, nextWins, bestLbl, bestSc)
+                nextV7 = nextV7.copy(modeRecords = newRecs)
+            }
 
             // Custom workshop order deadlines & spawning
             var nextOrders = state.progress.customOrders.map { it.copy(racesLeft = it.racesLeft - 1) }
@@ -2098,6 +2317,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 weekendEvent = nextWeekend,
                 frameModByBike = nextFrameMods,
                 balancing = nextBl,
+                v7 = nextV7,
                 jockeyTransfer = nextJt,
                 customOrders = nextOrders,
                 leagueSeason = nextLeague,
@@ -3531,6 +3751,377 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             storage.save(updated)
             state.copy(progress = updated, noticeMessage = "Status bantuan tim diperbarui.")
         }
+    }
+
+    // ── Seventh Big Update Actions ──
+    fun buyLicense(level: Int) {
+        val def = LicenseCatalog.byLevel(level)
+        if (level <= 0) return
+        _uiState.update { state ->
+            if (state.progress.unlockedLicenseLevel >= level) {
+                return@update state.copy(noticeMessage = "${def.name} sudah terbuka!")
+            }
+            if (state.progress.coins < def.coinPrice) {
+                soundEngine.playFalseStart()
+                return@update state.copy(noticeMessage = "Koin kurang buat ${def.name} (${formatCoins(def.coinPrice)} Koin)!")
+            }
+            soundEngine.playUpgrade()
+            val updated = state.progress.copy(
+                coins = state.progress.coins - def.coinPrice,
+                v7 = state.progress.v7.copy(purchasedLicenseLevel = maxOf(state.progress.v7.purchasedLicenseLevel, level)),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Mantap! ${def.name} resmi aktif!")
+        }
+    }
+
+    fun startTestRide(bikeId: String) {
+        val state = _uiState.value
+        val bike = BikeCatalog.byId(bikeId)
+        if (bikeId in state.progress.v7.testRiddenBikeIds) {
+            _uiState.update { it.copy(noticeMessage = "Test ride ${bike.shortName} cuma boleh 1× ya!") }
+            return
+        }
+        val updated = state.progress.copy(
+            v7 = state.progress.v7.copy(testRiddenBikeIds = state.progress.v7.testRiddenBikeIds + bikeId),
+        )
+        storage.save(updated)
+        val snap = raceEngine.newRaceSnapshot(
+            mode = RaceMode.QUICK_RACE,
+            playerBike = bike,
+            playerColor = bike.palette.first(),
+            playerUpgrades = BikeUpgradeState(),
+            playerTuning = BikeTuning.DEFAULT,
+            distance = RaceDistance.M201,
+            trackVenue = state.progress.selectedTrackVenue,
+            weather = WeatherCondition.CLEAR,
+            fuel = FuelType.BENSIN,
+            condition = BikeCondition.SEHAT,
+            jockey = state.progress.activeJockey,
+        ).copy(
+            isTestRide = true,
+            modeBannerText = "TEST RIDE GRATIS • Tanpa hadiah & tidak merusak motor",
+        )
+        _raceSnapshot.value = snap
+        _uiState.update { it.copy(progress = updated, screen = AppScreen.RACE, noticeMessage = null) }
+    }
+
+    fun acceptSecondJockeySelfOffer() {
+        val candId = _uiState.value.progress.jockeyTransfer.selfOfferCandidateId ?: return
+        _uiState.update { state ->
+            val updated = state.progress.copy(jockeyTransfer = state.progress.jockeyTransfer.copy(selfOfferCandidateId = null))
+            state.copy(progress = updated)
+        }
+        recruitSecondJockey(candId)
+    }
+
+    fun dismissSecondJockeySelfOffer() {
+        _uiState.update { state ->
+            val jt = state.progress.jockeyTransfer
+            val id = jt.selfOfferCandidateId ?: return@update state
+            val updated = state.progress.copy(
+                jockeyTransfer = jt.copy(selfOfferCandidateId = null, dismissedSelfOfferIds = jt.dismissedSelfOfferIds + id),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Tawaran ditolak. Bisa rekrut kapan aja di menu TIM → JOKI.")
+        }
+    }
+
+    fun openV7ModeHub(mode: RaceMode) {
+        _uiState.update { state ->
+            var v7 = state.progress.v7
+            if (mode == RaceMode.RANDOM_BIKE && v7.randomDraw.charTraits.isEmpty()) {
+                v7 = v7.copy(randomDraw = V7Catalog.generateRandomDraw())
+            }
+            if (mode == RaceMode.TRACK_KING && v7.trackKing.currentChallenger == null) {
+                val ch = V7Catalog.generateTrackKingChallenger(v7.trackKing.wave, state.selectedBike, state.progress.jockeyTransfer.releasedOrSoldIds)
+                v7 = v7.copy(trackKing = v7.trackKing.copy(currentChallenger = ch, selectedBikeId = state.selectedBike.id))
+            }
+            if (mode == RaceMode.SPEC_EQUAL && v7.specEqualBikeId.isBlank()) {
+                v7 = v7.copy(specEqualBikeId = V7Catalog.generateSpecBikeId(v7.specClass))
+            }
+            val updated = state.progress.copy(v7 = v7)
+            _uiState.value.let { }
+            state.copy(screen = AppScreen.V7_MODE_HUB, activeV7HubMode = mode, progress = updated, noticeMessage = null)
+        }
+    }
+
+    fun setRainForecast(forecast: RainForecast) {
+        _uiState.update { state ->
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(rainForecast = forecast))
+            storage.save(updated)
+            state.copy(progress = updated)
+        }
+    }
+
+    fun rerollRandomBike(theme: RandomBikeTheme) {
+        _uiState.update { state ->
+            val draw = V7Catalog.generateRandomDraw(theme)
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(randomDraw = draw))
+            state.copy(progress = updated, noticeMessage = "Undian baru: ${BikeCatalog.byId(draw.bikeId).shortName} (${draw.theme.label})!")
+        }
+    }
+
+    fun fixRandomBikeOneThing() {
+        _uiState.update { state ->
+            val draw = state.progress.v7.randomDraw
+            if (draw.fixedOneThing) return@update state.copy(noticeMessage = "Cuma boleh benerin 1 hal sebelum start!")
+            if (state.progress.coins < 150) return@update state.copy(noticeMessage = "Butuh 150 Koin buat benerin 1 hal!")
+            soundEngine.playUpgrade()
+            val updated = state.progress.copy(
+                coins = state.progress.coins - 150,
+                v7 = state.progress.v7.copy(randomDraw = draw.copy(fixedOneThing = true, gearOffset = 0, tweakLabel = "Karbu & gir dirapiin")),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "1 setelan motor acak udah dirapiin!")
+        }
+    }
+
+    fun setSpecBikeClass(specClass: SpecBikeClass) {
+        _uiState.update { state ->
+            val bikeId = V7Catalog.generateSpecBikeId(specClass)
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(specClass = specClass, specEqualBikeId = bikeId))
+            state.copy(progress = updated)
+        }
+    }
+
+    fun updateRelayLeg(index: Int, driver: V7DriverSlot, bikeId: String) {
+        _uiState.update { state ->
+            val rel = state.progress.v7.relay
+            val nextLegs = rel.legs.toMutableList()
+            if (index in nextLegs.indices) nextLegs[index] = V7SlotAssignment(driver, bikeId)
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(relay = rel.copy(legs = nextLegs)))
+            state.copy(progress = updated)
+        }
+    }
+
+    fun toggleRelayBigClass() {
+        _uiState.update { state ->
+            val rel = state.progress.v7.relay
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(relay = rel.copy(isBigClass = !rel.isBigClass)))
+            state.copy(progress = updated)
+        }
+    }
+
+    fun updateTeam3v3Slot(index: Int, driver: V7DriverSlot, bikeId: String) {
+        _uiState.update { state ->
+            val t3 = state.progress.v7.team3v3
+            val nextSlots = t3.slots.toMutableList()
+            if (index in nextSlots.indices) nextSlots[index] = V7SlotAssignment(driver, bikeId)
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(team3v3 = t3.copy(slots = nextSlots)))
+            state.copy(progress = updated)
+        }
+    }
+
+    fun setTrackKingSelection(driver: V7DriverSlot, bikeId: String) {
+        _uiState.update { state ->
+            val tk = state.progress.v7.trackKing
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(trackKing = tk.copy(selectedDriver = driver, selectedBikeId = bikeId)))
+            state.copy(progress = updated)
+        }
+    }
+
+    fun cashOutTrackKing() {
+        _uiState.update { state ->
+            val tk = state.progress.v7.trackKing
+            if (tk.bankedCoins <= 0) return@update state
+            soundEngine.playWin()
+            val updated = state.progress.copy(
+                coins = state.progress.coins + tk.bankedCoins,
+                v7 = state.progress.v7.copy(
+                    trackKing = tk.copy(active = false, wave = 1, bankedCoins = 0, oilCarryPct = 100, driverFatigueCarry = 0, currentChallenger = null, lastBanner = "Berhasil tarik ${formatCoins(tk.bankedCoins)} Koin!"),
+                ),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Tarik hadiah Raja Trek +${formatCoins(tk.bankedCoins)} Koin!")
+        }
+    }
+
+    fun startNewBracket16(isSpecEqual: Boolean) {
+        _uiState.update { state ->
+            val specId = V7Catalog.generateSpecBikeId(SpecBikeClass.RANDOM)
+            val br = V7Catalog.generateBracket16(
+                playerName = state.progress.teamName.ifBlank { "Kamu" },
+                playerBikeId = state.selectedBike.id,
+                playerRep = state.progress.rivalWorkshop.playerReputation,
+                isSpecEqual = isSpecEqual,
+                specBikeId = specId,
+                releasedJockeyIds = state.progress.jockeyTransfer.releasedOrSoldIds,
+            )
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(bracket = br))
+            state.copy(progress = updated, noticeMessage = "Bagan 16 joki baru siap dimulai!")
+        }
+    }
+
+    fun startNewSpecTourney(specClass: SpecBikeClass) {
+        _uiState.update { state ->
+            val st = V7Catalog.generateSpecTourney(specClass)
+            val updated = state.progress.copy(v7 = state.progress.v7.copy(specTourney = st))
+            state.copy(progress = updated, noticeMessage = st.lastSummary)
+        }
+    }
+
+    fun resolveSmuggledRaid(escape: Boolean) {
+        _uiState.update { state ->
+            val sm = state.progress.v7.smuggled
+            if (!sm.raidPending) return@update state
+            if (escape) {
+                val ok = Random.nextFloat() < 0.65f
+                if (ok) {
+                    soundEngine.playWin()
+                    val updated = state.progress.copy(
+                        rivalWorkshop = state.progress.rivalWorkshop.copy(playerReputation = (state.progress.rivalWorkshop.playerReputation + 8).coerceAtMost(100)),
+                        v7 = state.progress.v7.copy(smuggled = sm.copy(raidPending = false, raidBikeId = null, lastNotice = "LOLOS RAZIA! Reputasi tongkrongan +8!")),
+                    )
+                    storage.save(updated)
+                    state.copy(progress = updated, noticeMessage = "Berhasil kabur dari razia! Reputasi +8!")
+                } else {
+                    soundEngine.playFalseStart()
+                    val imp = sm.raidBikeId
+                    val bm = if (imp != null) state.progress.blackMarket.copy(impoundedBikeIds = state.progress.blackMarket.impoundedBikeIds + imp) else state.progress.blackMarket
+                    val updated = state.progress.copy(blackMarket = bm, v7 = state.progress.v7.copy(smuggled = sm.copy(raidPending = false, raidBikeId = null, lastNotice = "Ketangkep! Motor disita sementara — tebus di Pasar Gelap!")))
+                    storage.save(updated)
+                    state.copy(progress = updated, noticeMessage = "Ketangkep razia! Tebus motor di Pasar Gelap.")
+                }
+            } else {
+                val pay = sm.raidFineCoins.coerceAtMost(state.progress.coins)
+                val updated = state.progress.copy(coins = state.progress.coins - pay, v7 = state.progress.v7.copy(smuggled = sm.copy(raidPending = false, raidBikeId = null, lastNotice = "Bayar denda ${formatCoins(pay)} Koin.")))
+                storage.save(updated)
+                state.copy(progress = updated, noticeMessage = "Bayar denda razia ${formatCoins(pay)} Koin.")
+            }
+        }
+    }
+
+    fun toggleEnduranceJockeyWheelie() { _raceSnapshot.update { raceEngine.toggleEnduranceJockeyWheelie(it) } }
+    fun performEndurancePitStop(fullService: Boolean) { _raceSnapshot.update { raceEngine.performEndurancePitStop(it, fullService) } }
+    fun setTeamTacticOrder(orderLabel: String) { _raceSnapshot.update { raceEngine.setTeamTacticOrder(it, orderLabel) } }
+
+    fun startV7ModeRace(mode: RaceMode, driverSlot: V7DriverSlot? = null, bikeIdOverride: String? = null) {
+        val state = _uiState.value
+        val v7 = state.progress.v7
+        val chosenDriver = driverSlot ?: when (state.progress.jockeyControlMode) {
+            JockeyControlMode.PERMANENT -> V7DriverSlot.PERMANENT
+            JockeyControlMode.SECOND -> V7DriverSlot.SECOND
+            JockeyControlMode.ROOKIE -> V7DriverSlot.ROOKIE
+            else -> V7DriverSlot.SELF
+        }
+        val controlMode = when (chosenDriver) {
+            V7DriverSlot.PERMANENT -> JockeyControlMode.PERMANENT
+            V7DriverSlot.SECOND -> JockeyControlMode.SECOND
+            V7DriverSlot.ROOKIE -> JockeyControlMode.ROOKIE
+            V7DriverSlot.SELF -> JockeyControlMode.SELF
+        }
+        val bikeId = when (mode) {
+            RaceMode.RANDOM_BIKE -> v7.randomDraw.bikeId
+            RaceMode.SPEC_EQUAL -> v7.specEqualBikeId
+            RaceMode.TOURNAMENT_SPEC -> v7.specTourney.bikeId
+            RaceMode.BRACKET_16 -> if (v7.bracket.isSpecEqual) v7.bracket.specBikeId else (bikeIdOverride ?: state.selectedBike.id)
+            RaceMode.ESTAFET_3 -> v7.relay.legs.getOrNull(v7.relay.currentLeg)?.bikeId ?: state.selectedBike.id
+            RaceMode.TRACK_KING -> v7.trackKing.selectedBikeId
+            RaceMode.TEAM_3V3 -> v7.team3v3.slots.firstOrNull()?.bikeId ?: state.selectedBike.id
+            else -> bikeIdOverride ?: state.selectedBike.id
+        }
+        if (mode == RaceMode.SMUGGLED_CHAOS && !BikeCatalog.isSmuggledFamily(bikeId)) {
+            _uiState.update { it.copy(noticeMessage = "Wajib pakai motor selundupan! Beli dulu di Pasar Gelap.") }
+            return
+        }
+        val bike = BikeCatalog.byId(bikeId)
+        val isSpecLocked = mode == RaceMode.SPEC_EQUAL || mode == RaceMode.TOURNAMENT_SPEC || (mode == RaceMode.BRACKET_16 && v7.bracket.isSpecEqual)
+        val upg = if (isSpecLocked || mode == RaceMode.RANDOM_BIKE) BikeUpgradeState() else state.upgradesOf(bike.id)
+        val tune = if (isSpecLocked) BikeTuning.DEFAULT else state.tuningOf(bike.id)
+        val dist = when (mode) {
+            RaceMode.ENDURANCE_WHEELIE -> RaceDistance.M2000
+            RaceMode.ELIMINATION -> RaceDistance.M1000
+            RaceMode.SMUGGLED_CHAOS -> RaceDistance.M1000
+            else -> state.selectedDistance
+        }
+        val weather = if (mode == RaceMode.HEAVY_RAIN) WeatherCondition.RAIN else WeatherCondition.CLEAR
+        val baseSnap = raceEngine.newRaceSnapshot(
+            mode = mode,
+            playerBike = bike,
+            playerColor = state.colorOf(bike),
+            playerUpgrades = upg,
+            playerTuning = tune,
+            distance = dist,
+            trackVenue = state.progress.selectedTrackVenue,
+            weather = weather,
+            swappedEngineBike = if (isSpecLocked) null else state.progress.swappedEngineBikeOf(bike.id),
+            fuel = if (isSpecLocked) FuelType.BENSIN else state.progress.equippedFuelOf(bike.id),
+            condition = if (isSpecLocked) BikeCondition.SEHAT else state.progress.conditionOf(bike.id),
+            jockey = state.progress.activeJockey,
+            jockeyControlMode = controlMode,
+            permanentJockey = if (controlMode == JockeyControlMode.PERMANENT) state.progress.permanentJockey else null,
+            secondJockey = if (controlMode == JockeyControlMode.SECOND) state.progress.jockeyTransfer.secondJockey else null,
+            rookieDriver = if (controlMode == JockeyControlMode.ROOKIE) state.progress.rookie else null,
+            mechanicHeatReduction = if (isSpecLocked) 0f else state.progress.activeMechanic.heatReductionBonus,
+            blackMarketItems = if (isSpecLocked) emptyList() else state.progress.equippedBlackMarketOf(bike.id),
+            bigBikePartLevels = if (isSpecLocked) emptyMap() else state.progress.bigBikePartsOf(bike.id),
+            manualShiftMode = state.progress.balancing.manualShiftMode,
+        )
+        // Build extra racers for Elimination (10 extra = 12 total) and 3v3 (4 extra = 6 total)
+        val extraList = when (mode) {
+            RaceMode.ELIMINATION -> (1..10).map { i ->
+                com.example.game.ExtraRacerRenderState(
+                    id = "elim_$i",
+                    label = "Joki #$i",
+                    isTeammate = false,
+                    setup = baseSnap.opponentSetup.copy(rivalName = "Joki #$i", skillMultiplier = 0.72f + (i % 5) * 0.065f),
+                    state = baseSnap.opponent.copy(),
+                    laneFraction = 0.56f + (i % 3) * 0.06f,
+                )
+            }
+            RaceMode.TEAM_3V3 -> listOf(
+                com.example.game.ExtraRacerRenderState("m1", "Teman 2", true, baseSnap.opponentSetup.copy(rivalName = "Teman 2", skillMultiplier = 0.90f), baseSnap.opponent.copy(), 0.54f),
+                com.example.game.ExtraRacerRenderState("m2", "Teman 3", true, baseSnap.opponentSetup.copy(rivalName = "Teman 3", skillMultiplier = 0.85f), baseSnap.opponent.copy(), 0.70f),
+                com.example.game.ExtraRacerRenderState("e2", "Rival 2", false, baseSnap.opponentSetup.copy(rivalName = "Rival 2", skillMultiplier = 0.92f), baseSnap.opponent.copy(), 0.58f),
+                com.example.game.ExtraRacerRenderState("e3", "Rival 3", false, baseSnap.opponentSetup.copy(rivalName = "Rival 3", skillMultiplier = 0.86f), baseSnap.opponent.copy(), 0.66f),
+            )
+            else -> emptyList()
+        }
+        val tunedOpponent = if (mode == RaceMode.SMUGGLED_CHAOS) {
+            baseSnap.opponentSetup.copy(
+                rivalName = "Raja Gelap (${listOf("Koh Anton", "Bos Rival", "Hendra Turbo").random()})",
+                stats = baseSnap.playerStats.copy(
+                    topSpeedKmh = baseSnap.playerStats.topSpeedKmh * 1.18f,
+                    accelRating = baseSnap.playerStats.accelRating * 1.12f,
+                ),
+                skillMultiplier = 1.09f,
+            )
+        } else baseSnap.opponentSetup
+
+        val banner = when (mode) {
+            RaceMode.ESTAFET_3 -> "ESTAFET LEG ${v7.relay.currentLeg + 1}/3 • Selisih: ${"%.2f".format(v7.relay.carryGapSec)}d"
+            RaceMode.ELIMINATION -> "ELIMINASI 12 MOTOR • Buncit gugur tiap hitungan!"
+            RaceMode.TRACK_KING -> "RAJA TREK WAVE ${v7.trackKing.wave} • Hadiah terkumpul ${formatCoins(v7.trackKing.bankedCoins)}"
+            RaceMode.RANDOM_BIKE -> "MOTOR ACAK: ${bike.shortName} (${v7.randomDraw.theme.label})"
+            RaceMode.HEAVY_RAIN -> "HUJAN ${v7.rainForecast.label.uppercase()} • Waspada spin!"
+            RaceMode.ENDURANCE_WHEELIE -> "ENDURANCE + WHEELIE • Masuk Zona & jaga seimbang!"
+            RaceMode.SPEC_EQUAL -> "Motor sama semua, murni skill • ${bike.shortName}"
+            RaceMode.BRACKET_16 -> "BRACKET 16 • Babak ${v7.bracket.currentRound + 1}/4"
+            RaceMode.TOURNAMENT_SPEC -> "TURNAMEN MOTOR SAMA • ${bike.shortName}"
+            RaceMode.TEAM_3V3 -> "3 VS 3 • Jumlah posisi terkecil menang!"
+            RaceMode.SMUGGLED_CHAOS -> "MODE SELUNDUPAN • Tanpa batas, top speed ga ngotak!"
+            else -> null
+        }
+
+        _raceSnapshot.value = baseSnap.copy(
+            opponentSetup = tunedOpponent,
+            extraRacers = extraList,
+            eliminationCountdownSec = if (mode == RaceMode.ELIMINATION) 6.5f else 0f,
+            eliminationIntervalSec = 6.5f,
+            eliminationTotalAlive = if (mode == RaceMode.ELIMINATION) 12 else 0,
+            eliminationDoubleNext = mode == RaceMode.ELIMINATION && Random.nextFloat() < 0.30f,
+            rainIntensity = if (mode == RaceMode.HEAVY_RAIN) v7.rainForecast.intensity else 0f,
+            isEnduranceWheelie = mode == RaceMode.ENDURANCE_WHEELIE,
+            team3v3Active = mode == RaceMode.TEAM_3V3,
+            relayLegIndex = v7.relay.currentLeg,
+            relayGapBanner = if (mode == RaceMode.ESTAFET_3 && v7.relay.currentLeg > 0) "Carry gap: ${"%.2f".format(v7.relay.carryGapSec)} dtk" else null,
+            isSmuggledChaos = mode == RaceMode.SMUGGLED_CHAOS,
+            isSpecEqualLocked = isSpecLocked,
+            specBikeLabel = if (isSpecLocked) bike.shortName else null,
+            modeBannerText = banner,
+        )
+        _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = null) }
     }
 
     override fun onCleared() {

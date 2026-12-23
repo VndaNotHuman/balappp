@@ -124,6 +124,8 @@ data class SavedProgress(
     val jockeyTransfer: JockeyTransferState = JockeyTransferState(),
     val customOrders: List<CustomWorkshopOrder> = emptyList(),
     val balancing: BalancingState = BalancingState(),
+    // ── Seventh Big Update: 11 new modes, simplified license, Raka moge exp ──
+    val v7: ExpansionV7State = ExpansionV7State(),
     val wins: Int = 0,
     val losses: Int = 0,
     val muted: Boolean = false,
@@ -187,7 +189,7 @@ data class SavedProgress(
         bigBikePartsByBike[bikeId].orEmpty()
 
     val unlockedLicenseLevel: Int
-        get() = LicenseCatalog.unlockedLevel(rivalWorkshop.playerReputation, tournamentWins, wins)
+        get() = LicenseCatalog.unlockedLevel(rivalWorkshop.playerReputation, v7.purchasedLicenseLevel)
 
     fun hasBannedDarkPartOn(bikeId: String): Boolean =
         blackMarket.hasBannedItemOn(bikeId)
@@ -945,11 +947,15 @@ class GameStorage(context: Context) {
                     val offer = o.optJSONObject("offer")?.let { oo ->
                         IncomingTransferOffer(oo.optString("tid"), oo.optString("name"), oo.optString("team"), oo.optInt("coins", 2000), oo.optInt("raise", 150))
                     }
+                    val dism = mutableSetOf<String>()
+                    o.optJSONArray("dismSelf")?.let { arr -> for (i in 0 until arr.length()) dism.add(arr.optString(i)) }
                     JockeyTransferState(
                         secondJockey = sec,
                         releasedOrSoldIds = rel,
                         racesVsCandidate = rvs,
                         pendingOffer = offer,
+                        selfOfferCandidateId = o.optString("selfOffer", "").takeIf { it.isNotBlank() },
+                        dismissedSelfOfferIds = dism,
                         permJealousy = o.optInt("jeal", 0),
                         duoChemistry = o.optInt("duo", 15),
                         permUsesRecent = o.optInt("pUse", 0),
@@ -1006,6 +1012,61 @@ class GameStorage(context: Context) {
                         manualShiftMode = o.optBoolean("manShift", false),
                     )
                 } ?: BalancingState(),
+                v7 = json.optJSONObject("v7")?.let { vo ->
+                    val mRec = mutableMapOf<String, ModeRecord>()
+                    vo.optJSONObject("recs")?.let { ro ->
+                        ro.keys().forEach { k ->
+                            ro.optJSONObject(k)?.let { mo ->
+                                mRec[k] = ModeRecord(mo.optInt("p", 0), mo.optInt("w", 0), mo.optString("b", "-"), mo.optInt("s", 0))
+                            }
+                        }
+                    }
+                    val titles = mutableSetOf<String>()
+                    vo.optJSONArray("titles")?.let { arr -> for (i in 0 until arr.length()) titles.add(arr.optString(i)) }
+                    val ridden = mutableSetOf<String>()
+                    vo.optJSONArray("ridden")?.let { arr -> for (i in 0 until arr.length()) ridden.add(arr.optString(i)) }
+                    val smObj = vo.optJSONObject("sm")
+                    val tkObj = vo.optJSONObject("tk")
+                    val brObj = vo.optJSONObject("br")
+                    val stObj = vo.optJSONObject("st")
+                    val t3Obj = vo.optJSONObject("t3")
+                    val comboWins = mutableMapOf<String, Int>()
+                    t3Obj?.optJSONObject("combos")?.let { co -> co.keys().forEach { k -> comboWins[k] = co.optInt(k, 0) } }
+                    val topFin = mutableMapOf<String, Int>()
+                    t3Obj?.optJSONObject("tops")?.let { co -> co.keys().forEach { k -> topFin[k] = co.optInt(k, 0) } }
+                    val champBikes = mutableSetOf<String>()
+                    stObj?.optJSONArray("bikes")?.let { arr -> for (i in 0 until arr.length()) champBikes.add(arr.optString(i)) }
+                    ExpansionV7State(
+                        purchasedLicenseLevel = vo.optInt("lic", 0),
+                        testRiddenBikeIds = ridden,
+                        rakaBigBikeExp = vo.optInt("rakaExp", 0),
+                        rakaFirstBigBikeDone = vo.optBoolean("rakaFirst", false),
+                        modeRecords = mRec,
+                        unlockedTitles = titles,
+                        trackKing = TrackKingState(
+                            bestWave = tkObj?.optInt("best", 0) ?: 0,
+                            holderName = tkObj?.optString("holder", "Belum Ada") ?: "Belum Ada",
+                            stolenByRival = tkObj?.optBoolean("stolen", false) ?: false,
+                        ),
+                        bracket = Bracket16State(
+                            championCount = brObj?.optInt("champs", 0) ?: 0,
+                        ),
+                        specTourney = SpecTourneyState(
+                            championCount = stObj?.optInt("champs", 0) ?: 0,
+                            championBikeIds = champBikes,
+                        ),
+                        team3v3 = Team3v3Config(
+                            comboWins = comboWins,
+                            topFinisherCounts = topFin,
+                        ),
+                        smuggled = SmuggledChaosState(
+                            wins = smObj?.optInt("w", 0) ?: 0,
+                            plays = smObj?.optInt("p", 0) ?: 0,
+                            bestTopSpeedKmh = smObj?.optInt("top", 0) ?: 0,
+                            strongestBeatenName = smObj?.optString("best", "-") ?: "-",
+                        ),
+                    )
+                } ?: ExpansionV7State(),
                 mechanicDuel = mdState,
                 jockeyDuel = jdState,
                 directRecords = directRecMap,
@@ -1428,6 +1489,8 @@ class GameStorage(context: Context) {
                     put("coins", oo.offerCoins); put("raise", oo.keepSalaryRaise)
                 })
             }
+            if (jt.selfOfferCandidateId != null) put("selfOffer", jt.selfOfferCandidateId)
+            put("dismSelf", JSONArray().apply { jt.dismissedSelfOfferIds.forEach { put(it) } })
             put("jeal", jt.permJealousy); put("duo", jt.duoChemistry)
             put("pUse", jt.permUsesRecent); put("sUse", jt.secondUsesRecent); put("msg", jt.lastMessage)
         })
@@ -1455,6 +1518,35 @@ class GameStorage(context: Context) {
             put("rWin", bl.rakaWins); put("rLoss", bl.rakaLosses); put("rFat", bl.rakaFatigue)
             put("rInj", bl.rakaInjuredRacesLeft); put("rMode", bl.rakaLastMode); put("rUn", bl.rakaUnusedStreak)
             put("manShift", bl.manualShiftMode)
+        })
+        json.put("v7", JSONObject().apply {
+            val v = progress.v7
+            put("lic", v.purchasedLicenseLevel)
+            put("ridden", JSONArray().apply { v.testRiddenBikeIds.forEach { put(it) } })
+            put("rakaExp", v.rakaBigBikeExp)
+            put("rakaFirst", v.rakaFirstBigBikeDone)
+            put("titles", JSONArray().apply { v.unlockedTitles.forEach { put(it) } })
+            put("recs", JSONObject().apply {
+                v.modeRecords.forEach { (k, r) ->
+                    put(k, JSONObject().apply { put("p", r.plays); put("w", r.wins); put("b", r.bestLabel); put("s", r.bestScore) })
+                }
+            })
+            put("tk", JSONObject().apply {
+                put("best", v.trackKing.bestWave); put("holder", v.trackKing.holderName); put("stolen", v.trackKing.stolenByRival)
+            })
+            put("br", JSONObject().apply { put("champs", v.bracket.championCount) })
+            put("st", JSONObject().apply {
+                put("champs", v.specTourney.championCount)
+                put("bikes", JSONArray().apply { v.specTourney.championBikeIds.forEach { put(it) } })
+            })
+            put("t3", JSONObject().apply {
+                put("combos", JSONObject().apply { v.team3v3.comboWins.forEach { (k, c) -> put(k, c) } })
+                put("tops", JSONObject().apply { v.team3v3.topFinisherCounts.forEach { (k, c) -> put(k, c) } })
+            })
+            put("sm", JSONObject().apply {
+                put("w", v.smuggled.wins); put("p", v.smuggled.plays)
+                put("top", v.smuggled.bestTopSpeedKmh); put("best", v.smuggled.strongestBeatenName)
+            })
         })
 
         prefs.edit().putString(KEY_SAVE, json.toString()).apply()

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -469,6 +470,9 @@ fun PlayHubScreen(
     onOpenStory: () -> Unit = {},
     onOpenWeekendEvent: () -> Unit = {},
     onOpenTouring: () -> Unit = {},
+    onOpenV7Mode: (RaceMode) -> Unit = {},
+    onAcceptSelfOffer: () -> Unit = {},
+    onDismissSelfOffer: () -> Unit = {},
     onDismissNotice: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -650,6 +654,57 @@ fun PlayHubScreen(
                             "play_touring",
                         ) {
                             onOpenTouring()
+                        }
+                    }
+
+                    // ── Seventh Big Update: Chat self-offer + 11 New Modes inside PLAY ──
+                    item {
+                        SecondJockeySelfOfferBanner(
+                            state = state,
+                            onAccept = onAcceptSelfOffer,
+                            onDismiss = onDismissSelfOffer,
+                        )
+                    }
+                    item {
+                        Text(
+                            "MODE SPESIAL & TIM (11 BARU)",
+                            color = CoinGold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    val v7Modes = listOf(
+                        Triple(RaceMode.ESTAFET_3, "ESTAFET 3 LEG", Color(0xFF38BDF8)),
+                        Triple(RaceMode.ELIMINATION, "ELIMINASI 12", RedlineCrimson),
+                        Triple(RaceMode.TRACK_KING, "RAJA TREK", CoinGold),
+                        Triple(RaceMode.RANDOM_BIKE, "MOTOR ACAK", NitroCyan),
+                        Triple(RaceMode.HEAVY_RAIN, "HUJAN DERAS", Color(0xFF60A5FA)),
+                        Triple(RaceMode.ENDURANCE_WHEELIE, "ENDURANCE WHEELIE", SodiumAmber),
+                        Triple(RaceMode.SPEC_EQUAL, "MOTOR SAMA", TachGreen),
+                        Triple(RaceMode.BRACKET_16, "BRACKET 16 JOKI", Color(0xFFA78BFA)),
+                        Triple(RaceMode.TOURNAMENT_SPEC, "TUR. MOTOR SAMA", Color(0xFF2DD4BF)),
+                        Triple(RaceMode.TEAM_3V3, "BALAP 3 VS 3", Color(0xFFF472B6)),
+                        Triple(RaceMode.SMUGGLED_CHAOS, "MODE SELUNDUPAN", Color(0xFFE11D48)),
+                    )
+                    v7Modes.chunked(2).forEach { pair ->
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                pair.forEach { (m, label, tint) ->
+                                    val rec = state.progress.v7.recordOf(m.key)
+                                    ModeTile(
+                                        label,
+                                        rec.shortText(),
+                                        tint,
+                                        Icons.Filled.EmojiEvents,
+                                        Modifier.weight(1f),
+                                        "play_v7_${m.key}",
+                                    ) {
+                                        onOpenV7Mode(m)
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
 
@@ -971,6 +1026,8 @@ fun DealerScreen(
     onBuyUsedBike: (UsedBikeListing) -> Unit,
     onSellBike: (String) -> Unit,
     onRefreshUsed: () -> Unit,
+    onBuyLicense: (Int) -> Unit = {},
+    onTestRide: (String) -> Unit = {},
     onDismissNotice: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -1058,6 +1115,8 @@ fun DealerScreen(
                                 canAfford = canAfford,
                                 state = state,
                                 onBuy = { onBuyNewBike(idx) },
+                                onBuyLicense = onBuyLicense,
+                                onTestRide = { onTestRide(bike.id) },
                             )
                         }
                     }
@@ -1176,6 +1235,8 @@ private fun DealerNewBikeRow(
     canAfford: Boolean,
     state: MainUiState,
     onBuy: () -> Unit,
+    onBuyLicense: (Int) -> Unit = {},
+    onTestRide: () -> Unit = {},
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -1222,15 +1283,23 @@ private fun DealerNewBikeRow(
                     if (bike.isBlackMarketOnly) {
                         BadgeChip("PASAR GELAP", Color(0xFFA855F7))
                     } else if (bike.requiredLicenseTier > 0) {
-                        val unlocked = state.progress.unlockedLicenseLevel >= bike.requiredLicenseTier
-                        BadgeChip("LISENSI Lv.${bike.requiredLicenseTier}", if (unlocked) TachGreen else RedlineCrimson)
+                        val unlocked = state.progress.unlockedLicenseLevel >= bike.requiredLicenseTier || owned
+                        val req = com.example.data.LicenseCatalog.byLevel(bike.requiredLicenseTier)
+                        BadgeChip(if (unlocked) "LISENSI OK" else req.name.take(18), if (unlocked) TachGreen else RedlineCrimson)
                     }
                 }
+                val licLockedText = if (!owned && !bike.isBlackMarketOnly && bike.requiredLicenseTier > 0 && state.progress.unlockedLicenseLevel < bike.requiredLicenseTier) {
+                    val req = com.example.data.LicenseCatalog.byLevel(bike.requiredLicenseTier)
+                    val repLeft = (req.reqReputation - state.progress.rivalWorkshop.playerReputation).coerceAtLeast(0)
+                    "Butuh ${req.name} (bayar ${formatCoins(req.coinPrice)} ATAU Rep -$repLeft lagi)"
+                } else {
+                    "Top ${bike.baseTopSpeedKmh.toInt()} km/j • ${bike.tagline}"
+                }
                 Text(
-                    text = "Top ${bike.baseTopSpeedKmh.toInt()} km/j • ${bike.tagline}",
-                    color = TextMuted,
+                    text = licLockedText,
+                    color = if (!owned && bike.requiredLicenseTier > state.progress.unlockedLicenseLevel) SodiumAmber else TextMuted,
                     fontSize = 9.5.sp,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1238,9 +1307,10 @@ private fun DealerNewBikeRow(
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.width(114.dp),
+                modifier = Modifier.width(126.dp),
             ) {
-                val licLocked = !bike.isBlackMarketOnly && state.progress.unlockedLicenseLevel < bike.requiredLicenseTier
+                val licLocked = !owned && !bike.isBlackMarketOnly && state.progress.unlockedLicenseLevel < bike.requiredLicenseTier
+                val riddenOnce = bike.id in state.progress.v7.testRiddenBikeIds
                 Text(
                     text = when {
                         owned -> "DIMILIKI"
@@ -1254,26 +1324,45 @@ private fun DealerNewBikeRow(
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
                 )
-                Button(
-                    onClick = onBuy,
-                    enabled = owned || (!bike.isTournamentReward && !bike.isBlackMarketOnly && !licLocked && canAfford),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (owned) Color(0xFF1E293B) else TachGreen,
-                        contentColor = if (owned) TachGreen else NightBg,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = when {
-                            owned -> "PAKAI"
-                            bike.isBlackMarketOnly -> "GELAP"
-                            licLocked -> "LISENSI"
-                            bike.isTournamentReward -> "TERKUNCI"
-                            else -> "BELI"
-                        },
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                    )
+                if (licLocked) {
+                    val req = com.example.data.LicenseCatalog.byLevel(bike.requiredLicenseTier)
+                    Button(
+                        onClick = { onBuyLicense(bike.requiredLicenseTier) },
+                        enabled = state.progress.coins >= req.coinPrice,
+                        colors = ButtonDefaults.buttonColors(containerColor = CoinGold, contentColor = NightBg),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("dealer_buy_lic_${bike.id}"),
+                    ) { Text("BELI LISENSI", fontSize = 9.sp, fontWeight = FontWeight.Black) }
+                    if (!riddenOnce) {
+                        OutlinedButton(
+                            onClick = onTestRide,
+                            border = BorderStroke(1.dp, NitroCyan),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("dealer_testride_${bike.id}"),
+                        ) { Text("TEST RIDE 1×", fontSize = 9.sp, color = NitroCyan, fontWeight = FontWeight.Bold) }
+                    }
+                } else {
+                    Button(
+                        onClick = onBuy,
+                        enabled = owned || (!bike.isTournamentReward && !bike.isBlackMarketOnly && canAfford),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (owned) Color(0xFF1E293B) else TachGreen,
+                            contentColor = if (owned) TachGreen else NightBg,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = when {
+                                owned -> "PAKAI"
+                                bike.isBlackMarketOnly -> "GELAP"
+                                bike.isTournamentReward -> "TERKUNCI"
+                                else -> "BELI"
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
                 }
             }
         }

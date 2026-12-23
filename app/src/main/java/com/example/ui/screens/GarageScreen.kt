@@ -121,6 +121,7 @@ fun GarageScreen(
     onOpenDealer: () -> Unit,
     onOpenPhotoMode: () -> Unit,
     onOpenBasecamp: () -> Unit = {},
+    onBuyLicense: (Int) -> Unit = {},
     onToggleMute: () -> Unit,
     onClearNotice: () -> Unit,
 ) {
@@ -565,7 +566,7 @@ fun GarageScreen(
                                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("garage_license_button"),
                                 shape = RoundedCornerShape(10.dp),
                             ) {
-                                Text("LISENSI BALAP MOGE (Lv.${uiState.progress.unlockedLicenseLevel}/5)", color = NitroCyan, fontWeight = FontWeight.Black, fontSize = 10.5.sp)
+                                Text("LISENSI BALAP MOGE (Lv.${uiState.progress.unlockedLicenseLevel}/2)", color = NitroCyan, fontWeight = FontWeight.Black, fontSize = 10.5.sp)
                             }
                         }
                     }
@@ -607,8 +608,8 @@ fun GarageScreen(
                     LicensePanel(
                         unlockedLevel = uiState.progress.unlockedLicenseLevel,
                         reputation = uiState.progress.rivalWorkshop.playerReputation,
-                        tournamentWins = uiState.progress.tournamentWins,
-                        raceWins = uiState.progress.wins,
+                        coins = uiState.progress.coins,
+                        onBuyLicense = onBuyLicense,
                     )
                 },
                 confirmButton = {

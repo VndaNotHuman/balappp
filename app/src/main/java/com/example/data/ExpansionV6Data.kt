@@ -16,13 +16,13 @@ enum class BikeClassTier(
     val isBigBike: Boolean,
 ) {
     SMALL(0, "Kelas Kecil (<250cc)", 50, 249, 0, false),
-    CC_250(1, "250cc Twin", 250, 349, 1, true),
-    CC_400(2, "400cc Sport", 350, 520, 2, true),
-    CC_600(3, "600cc Supersport", 521, 625, 3, true),
-    CC_650(4, "650cc Naked", 626, 700, 3, true),
-    CC_750(5, "750cc Sport", 701, 825, 4, true),
-    CC_900(6, "900cc Hyper Naked", 826, 950, 4, true),
-    CC_1000(7, "1000cc Superbike", 951, 1300, 5, true);
+    CC_250(1, "250cc Twin", 250, 349, 0, true),
+    CC_400(2, "400cc Sport", 350, 520, 0, true),
+    CC_600(3, "600cc Supersport", 521, 625, 1, true),
+    CC_650(4, "650cc Naked", 626, 700, 1, true),
+    CC_750(5, "750cc Sport", 701, 825, 1, true),
+    CC_900(6, "900cc Hyper Naked", 826, 950, 2, true),
+    CC_1000(7, "1000cc Superbike", 951, 1300, 2, true);
 
     companion object {
         fun forCc(cc: Int): BikeClassTier = entries.firstOrNull { cc in it.minCc..it.maxCc } ?: if (cc >= 951) CC_1000 else SMALL
@@ -34,22 +34,26 @@ data class RacingLicenseDef(
     val name: String,
     val unlockedClassLabel: String,
     val reqReputation: Int,
-    val reqTournamentWins: Int,
-    val reqRaceWins: Int,
+    val coinPrice: Int,
+    val reqTournamentWins: Int = 0,
+    val reqRaceWins: Int = 0,
 )
 
 object LicenseCatalog {
     val all: List<RacingLicenseDef> = listOf(
-        RacingLicenseDef(0, "Lisensi Pemula", "Bebek, Matic & Motor Kecil", 0, 0, 0),
-        RacingLicenseDef(1, "Lisensi B1 (250cc)", "Sport 250cc Twin", 52, 0, 4),
-        RacingLicenseDef(2, "Lisensi B2 (400cc)", "Sport 400cc", 60, 1, 8),
-        RacingLicenseDef(3, "Lisensi A1 (600–650cc)", "Supersport 600 & Naked 650", 70, 1, 14),
-        RacingLicenseDef(4, "Lisensi A2 (750–900cc)", "750cc & Hyper Naked 900", 80, 2, 22),
-        RacingLicenseDef(5, "Lisensi Pro (1000cc)", "Superbike 1000cc", 88, 3, 30),
+        RacingLicenseDef(0, "Tanpa Lisensi", "Bebek, Matic, 250cc & 400cc langsung kebuka!", 0, 0),
+        RacingLicenseDef(1, "Lisensi Motor Gede (600–750cc)", "Supersport 600, Naked 650 & Sport 750", 55, 8500),
+        RacingLicenseDef(2, "Lisensi Superbike (900–1000cc)", "Hyper Naked 900 & Superbike 1000cc", 70, 22000),
     )
 
+    fun autoLevelByRep(reputation: Int): Int =
+        all.lastOrNull { reputation >= it.reqReputation }?.level ?: 0
+
+    fun unlockedLevel(reputation: Int, purchasedLevel: Int): Int =
+        maxOf(autoLevelByRep(reputation), purchasedLevel).coerceIn(0, 2)
+
     fun unlockedLevel(reputation: Int, tournamentWins: Int, raceWins: Int): Int =
-        all.lastOrNull { reputation >= it.reqReputation && tournamentWins >= it.reqTournamentWins && raceWins >= it.reqRaceWins }?.level ?: 0
+        autoLevelByRep(reputation)
 
     fun byLevel(level: Int): RacingLicenseDef = all.firstOrNull { it.level == level } ?: all.first()
 
@@ -227,6 +231,7 @@ enum class JockeyTrait(val key: String, val label: String, val desc: String) {
     LATE_CLOSER("closer", "Sabar Akhir", "Simpan tenaga di awal, nyalip brutal di akhir"),
     BEBEK_ONLY("bebek", "Spesialis Bebek/Kecil", "Jago motor kecil/bebek, loyo bawa moge!"),
     MOGE_PRO("moge", "Spesialis Moge", "Tenang & ganas di 250cc–1000cc"),
+    WHEELIE_PRO("wheelie", "Spesialis Wheelie", "Jago jaga keseimbangan & poin wheelie panjang!"),
 }
 
 data class TransferJockeyCandidate(
@@ -247,11 +252,12 @@ data class TransferJockeyCandidate(
 
 object TransferJockeyCatalog {
     val all: List<TransferJockeyCandidate> = listOf(
-        TransferJockeyCandidate("tj_aldi", "Aldi Warkop", "Anak Jalanan", 0.58f, 1400, 180, 1, 45, JockeyTrait.BEBEK_ONLY, 400, "satria_fu", 0xFF38BDF8, 0xFF0284C7),
-        TransferJockeyCandidate("tj_rezki", "Rezki Senyap", "Tim Pelabuhan", 0.72f, 3400, 340, 2, 55, JockeyTrait.LATE_CLOSER, 750, "mx_king", 0xFFA855F7, 0xFF6B21A8),
-        TransferJockeyCandidate("tj_bara", "Bara Hujan", "Geng Pantura", 0.79f, 5200, 480, 2, 65, JockeyTrait.RAIN_MASTER, 1000, "vario_gen2", 0xFF10B981, 0xFF047857),
-        TransferJockeyCandidate("tj_diki", "Diki Bintang", "Bengkel Bintang Kilat", 0.85f, 8200, 720, 3, 72, JockeyTrait.LAUNCH_BEAST, 1000, "veloce_r25", 0xFFF59E0B, 0xFFB45309),
-        TransferJockeyCandidate("tj_reno", "Reno Superbike", "Pendatang Kota Utara", 0.91f, 13500, 1100, 3, 82, JockeyTrait.MOGE_PRO, 1000, "zephyr_600", 0xFFEF4444, 0xFF991B1B),
+        TransferJockeyCandidate("tj_aldi", "Aldi Warkop", "Anak Jalanan", 0.60f, 0, 60, 2, 0, JockeyTrait.BEBEK_ONLY, 1000, "satria_fu", 0xFF38BDF8, 0xFF0284C7),
+        TransferJockeyCandidate("tj_rezki", "Rezki Senyap", "Tim Pelabuhan", 0.72f, 250, 110, 2, 0, JockeyTrait.LATE_CLOSER, 1000, "mx_king", 0xFFA855F7, 0xFF6B21A8),
+        TransferJockeyCandidate("tj_bara", "Bara Hujan", "Geng Pantura", 0.79f, 450, 160, 2, 0, JockeyTrait.RAIN_MASTER, 1000, "vario_gen2", 0xFF10B981, 0xFF047857),
+        TransferJockeyCandidate("tj_diki", "Diki Bintang", "Bengkel Bintang Kilat", 0.85f, 1800, 320, 2, 0, JockeyTrait.LAUNCH_BEAST, 1000, "veloce_r25", 0xFFF59E0B, 0xFFB45309),
+        TransferJockeyCandidate("tj_reno", "Reno Superbike", "Pendatang Kota Utara", 0.91f, 3800, 540, 2, 0, JockeyTrait.MOGE_PRO, 1000, "zephyr_600", 0xFFEF4444, 0xFF991B1B),
+        TransferJockeyCandidate("tj_dani_wl", "Dani Stunt", "Anak Malam Selatan", 0.76f, 650, 190, 2, 0, JockeyTrait.WHEELIE_PRO, 1000, "rx_king", 0xFF22D3EE, 0xFF0E7490),
     )
 
     fun byId(id: String): TransferJockeyCandidate? = all.firstOrNull { it.id == id }
@@ -302,8 +308,10 @@ data class JockeyTransferState(
     val releasedOrSoldIds: Set<String> = emptySet(),
     val racesVsCandidate: Map<String, Int> = emptyMap(),
     val pendingOffer: IncomingTransferOffer? = null,
+    val selfOfferCandidateId: String? = null, // candidate who chats player after 2 races!
+    val dismissedSelfOfferIds: Set<String> = emptySet(),
     val permJealousy: Int = 0,          // 0..100
-    val duoChemistry: Int = 15,         // 0..100 (boosts 2v2!)
+    val duoChemistry: Int = 15,         // 0..100 (boosts 2v2 / 3v3 / estafet!)
     val permUsesRecent: Int = 0,
     val secondUsesRecent: Int = 0,
     val lastMessage: String = "",

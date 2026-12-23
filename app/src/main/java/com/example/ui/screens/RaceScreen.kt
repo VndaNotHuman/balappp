@@ -104,12 +104,14 @@ import com.example.game.RaceSnapshot
 import com.example.ui.canvas.drawRaceWorld
 import com.example.ui.formatCoins
 import com.example.ui.theme.CoinGold
+import com.example.ui.theme.NightBg
 import com.example.ui.theme.NightBorder
 import com.example.ui.theme.NightSurface
 import com.example.ui.theme.NitroCyan
 import com.example.ui.theme.RedlineCrimson
 import com.example.ui.theme.SodiumAmber
 import com.example.ui.theme.TachGreen
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.PI
 import kotlin.math.abs
@@ -155,6 +157,9 @@ fun RaceScreen(
     onShiftDown: () -> Unit = {},
     onInstructJockeyDownshift: () -> Unit = {},
     onToggleManualShift: () -> Unit = {},
+    onToggleEnduranceWheelie: () -> Unit = {},
+    onEndurancePitStop: (Boolean) -> Unit = {},
+    onSetTeamTacticOrder: (String) -> Unit = {},
 ) {
     var showPinkSlipConfirm by remember { mutableStateOf(false) }
     var showTacticHelp by remember { mutableStateOf(false) }
@@ -370,12 +375,115 @@ fun RaceScreen(
                         modifier = Modifier.border(1.5.dp, NitroCyan, RoundedCornerShape(99.dp)),
                     ) {
                         Text(
-                            text = "NONTON AI: ${snapshot.activeDriverLabel}",
+                            text = "NONTON AI: ${snapshot.activeDriverLabel} • GIGI ${snapshot.player.gear}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             color = NitroCyan,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         )
+                    }
+                }
+                // V7 live mode banners & HUD overlays
+                snapshot.modeBannerText?.takeIf { isCountdown || isRacing }?.let { mb ->
+                    Surface(
+                        color = if (snapshot.isSmuggledChaos) Color(0xEE3A0817) else Color(0xCC0D1828),
+                        shape = RoundedCornerShape(99.dp),
+                        modifier = Modifier.border(1.dp, if (snapshot.isSmuggledChaos) RedlineCrimson else CoinGold, RoundedCornerShape(99.dp)),
+                    ) {
+                        Text(mb, fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = if (snapshot.isSmuggledChaos) Color(0xFFFFB4C2) else CoinGold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
+                }
+                if (snapshot.mode == RaceMode.ELIMINATION && isRacing) {
+                    val sec = kotlin.math.ceil(snapshot.eliminationCountdownSec.toDouble()).toInt().coerceAtLeast(1)
+                    Surface(
+                        color = if (sec <= 3) Color(0xEE450A14) else Color(0xDD1A1120),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.border(1.5.dp, RedlineCrimson, RoundedCornerShape(10.dp)),
+                    ) {
+                        Text(
+                            text = "ELIMINASI dalam $sec... • Sisa ${snapshot.eliminationTotalAlive} motor${if (snapshot.eliminationDoubleNext) " (2 GUGUR!)" else ""}",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                snapshot.rainEventText?.takeIf { isRacing }?.let { re ->
+                    Surface(color = Color(0xDD0B243B), shape = RoundedCornerShape(8.dp), modifier = Modifier.border(1.dp, NitroCyan, RoundedCornerShape(8.dp))) {
+                        Text(re, color = NitroCyan, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
+                }
+                if (snapshot.team3v3Active && isRacing) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(color = Color(0xDD10241F), shape = RoundedCornerShape(8.dp), modifier = Modifier.border(1.dp, TachGreen, RoundedCornerShape(8.dp))) {
+                            Text("3v3: TIM ${snapshot.team3v3ScorePlayer} vs RIVAL ${snapshot.team3v3ScoreEnemy}", color = CoinGold, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                        }
+                        listOf("JAGA POS", "BUKA JALAN", "PEPET ACE", "NO SALIP").forEach { ord ->
+                            val sel = snapshot.team3v3OrderLabel == ord
+                            Surface(
+                                color = if (sel) NitroCyan else Color(0xDD111A2C),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clickable { onSetTeamTacticOrder(ord) }
+                                    .padding(horizontal = 2.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                                    Text(ord, color = if (sel) NightBg else TextPrimary, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (snapshot.isEnduranceWheelie && isRacing) {
+                    val absB = kotlin.math.abs(snapshot.enduranceBalance)
+                    val balColor = when { absB >= 0.80f -> RedlineCrimson; absB >= 0.50f -> SodiumAmber; else -> TachGreen }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Surface(color = Color(0xDD141B2D), shape = RoundedCornerShape(8.dp), modifier = Modifier.border(1.dp, if (snapshot.enduranceZoneActive) TachGreen else NightBorder, RoundedCornerShape(8.dp))) {
+                            Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (snapshot.enduranceZoneActive) "ZONA WHEELIE!" else "Endurance",
+                                    color = if (snapshot.enduranceZoneActive) TachGreen else TextSecondary,
+                                    fontSize = 9.5.sp, fontWeight = FontWeight.Black,
+                                )
+                                Text("WL ${snapshot.endurancePlayerWheelieM.toInt()}m / Lawan ${snapshot.enduranceOppWheelieM.toInt()}m", color = CoinGold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("Ban ${snapshot.enduranceTirePct.toInt()}% • Bensin ${snapshot.enduranceFuelPct.toInt()}% • Oli ${snapshot.enduranceOilPct.toInt()}%", color = TextPrimary, fontSize = 8.5.sp)
+                                Text("●", color = balColor, fontSize = 12.sp)
+                            }
+                        }
+                        snapshot.enduranceWarningText?.let { w ->
+                            Text(w, color = RedlineCrimson, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                color = if (snapshot.enduranceJockeyWheelieOn) TachGreen else Color(0xDD1B263B),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.height(36.dp).clickable { onToggleEnduranceWheelie() },
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                    Text(if (snapshot.enduranceJockeyWheelieOn) "TURUNIN BAN" else "WHEELIE", color = if (snapshot.enduranceJockeyWheelieOn) NightBg else TachGreen, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+                            Surface(
+                                color = Color(0xDD2E1B08),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.height(36.dp).clickable { onEndurancePitStop(false) },
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    Text("PIT CEPAT", color = SodiumAmber, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+                            Surface(
+                                color = Color(0xDD15283C),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.height(36.dp).clickable { onEndurancePitStop(true) },
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    Text("PIT LENGKAP", color = NitroCyan, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
                     }
                 }
                 AnimatedVisibility(
@@ -1031,26 +1139,31 @@ fun RaceScreen(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                // Extra downshift / kickdown jockey command outside the 5 tactic buttons
-                                val dsReady = snapshot.downshiftCooldownSec <= 0f
+                                // #14 Extra GIGI KE 1 button (gradual step-down 6->5->4->3->2->1) or Kickdown CVT for matic!
+                                val dsReady = snapshot.downshiftCooldownSec <= 0f && !snapshot.jockeyDownshiftToOneActive
                                 Surface(
-                                    color = if (dsReady) Color(0xDD2E1B08) else Color(0x66151E30),
+                                    color = if (snapshot.jockeyDownshiftToOneActive) Color(0xEE5C2800) else if (dsReady) Color(0xDD2E1B08) else Color(0x66151E30),
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier
                                         .height(48.dp)
-                                        .border(1.dp, if (dsReady) SodiumAmber else NightBorder, RoundedCornerShape(8.dp))
+                                        .border(1.5.dp, if (dsReady || snapshot.jockeyDownshiftToOneActive) SodiumAmber else NightBorder, RoundedCornerShape(8.dp))
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable(enabled = dsReady) { onInstructJockeyDownshift() }
                                         .testTag("jockey_downshift_btn"),
                                 ) {
                                     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
                                         Text(
-                                            text = if (isManual) "TURUN\nGIGI" else "KICK\nDOWN",
+                                            text = when {
+                                                snapshot.jockeyDownshiftToOneActive -> "TURUN\nG${snapshot.player.gear}..."
+                                                !dsReady -> "${"%.1f".format(snapshot.downshiftCooldownSec)}d"
+                                                isManual -> "GIGI\nKE 1"
+                                                else -> "KICK\nDOWN"
+                                            },
                                             fontSize = 8.sp,
                                             lineHeight = 9.sp,
                                             fontWeight = FontWeight.Black,
                                             textAlign = TextAlign.Center,
-                                            color = if (dsReady) SodiumAmber else TextSecondary,
+                                            color = if (dsReady || snapshot.jockeyDownshiftToOneActive) SodiumAmber else TextSecondary,
                                         )
                                     }
                                 }
@@ -1380,6 +1493,17 @@ fun RaceScreen(
                                 RaceMode.ROOKIE_DEBUT -> "DEBUT ANAK BARU"
                                 RaceMode.DIRECT_NPC_DUEL -> "TANTANG LANGSUNG"
                                 RaceMode.JOCKEY_SPAR -> "SPARRING JOKI"
+                                RaceMode.ESTAFET_3 -> "ESTAFET TIM 3 LEG"
+                                RaceMode.ELIMINATION -> "ELIMINASI 12 MOTOR"
+                                RaceMode.TRACK_KING -> "RAJA TREK"
+                                RaceMode.RANDOM_BIKE -> "MOTOR ACAK"
+                                RaceMode.HEAVY_RAIN -> "HUJAN DERAS"
+                                RaceMode.ENDURANCE_WHEELIE -> "ENDURANCE WHEELIE"
+                                RaceMode.SPEC_EQUAL -> "MOTOR SAMA"
+                                RaceMode.BRACKET_16 -> "BRACKET 16 JOKI"
+                                RaceMode.TOURNAMENT_SPEC -> "TURNAMEN MOTOR SAMA"
+                                RaceMode.TEAM_3V3 -> "TIM 3 VS 3"
+                                RaceMode.SMUGGLED_CHAOS -> "MODE SELUNDUPAN"
                             }
                             Surface(
                                 color = NitroCyan.copy(alpha = 0.2f),

@@ -941,41 +941,91 @@ class RaceEngine(
         }
     }
 
-    /** #6 Extra instruction outside the 5 tactic buttons: tell AI jockey to downshift/kickdown! */
+    /** #14 GIGI KE 1: gradually downshift AI jockey one gear at a time down to gear 1 (matic stays Kickdown CVT). */
     fun instructJockeyDownshift(current: RaceSnapshot): RaceSnapshot {
         if (!current.isAiDrivingPlayerBike || current.phase != RacePhase.RACING) return current
-        if (current.downshiftCooldownSec > 0f) return current
-        val morale = current.activePermanentJockey?.morale ?: current.activeSecondJockey?.morale ?: current.activeRookieDriver?.morale ?: 78
-        val obey = Random.nextFloat() < (0.50f + morale * 0.0046f).coerceIn(0.42f, 0.95f)
-        if (!obey) {
-            return current.copy(
-                downshiftCooldownSec = 1.8f,
-                jockeyLiveComment = "\"Nggak dulu bos, gigi sekarang masih enak!\"",
-                feedback = RaceFeedback("JOKI NGEYEL TURUN GIGI!", FeedbackTone.WARN, 1.1f),
-            )
-        }
-        val isRookie = current.activeRookieDriver != null
-        val mistimed = isRookie && Random.nextFloat() < 0.36f
-        val p = current.player
+        if (current.downshiftCooldownSec > 0f || current.jockeyDownshiftToOneActive) return current
         val isManual = current.playerBike.transmission.isManual
-        val nextGear = if (isManual && p.gear > 1) p.gear - 1 else p.gear
-        soundEngine.playShiftPop()
-        return if (mistimed) {
-            current.copy(
-                player = p.copy(gear = nextGear, speedMs = max(0f, p.speedMs * 0.95f), rpmNormalized = 0.94f),
-                downshiftCooldownSec = 1.8f,
-                jockeyLiveComment = "\"Aduh kecepetan turun gigi bos!\"",
-                feedback = RaceFeedback("RAKA SALAH TIMING!", FeedbackTone.BAD, 1.1f),
-            )
-        } else {
-            current.copy(
-                player = p.copy(gear = nextGear, boostTimer = max(p.boostTimer, 0.72f), exhaustFlameTimer = 0.35f, rpmNormalized = (p.rpmNormalized + 0.20f).coerceAtMost(0.90f)),
-                downshiftCooldownSec = 1.5f,
-                postDownshiftGeberTimer = 2.4f,
-                jockeyLiveComment = if (isManual) "\"Turun gigi $nextGear! Nyalip bos!\"" else "\"Kickdown CVT gas!\"",
-                feedback = RaceFeedback(if (isManual) "JOKI TURUN GIGI $nextGear!" else "JOKI KICKDOWN!", FeedbackTone.GOOD, 1.0f),
+        val p = current.player
+        if (isManual && p.gear <= 1) return current
+        val morale = current.activePermanentJockey?.morale ?: current.activeSecondJockey?.morale ?: current.activeRookieDriver?.morale ?: 78
+        val highSpeed = p.speedKmh > 135f
+        val refuseChance = if (highSpeed && morale < 65) 0.45f else (0.18f - morale * 0.0014f).coerceAtLeast(0.03f)
+        if (Random.nextFloat() < refuseChance) {
+            return current.copy(
+                downshiftCooldownSec = 2.6f,
+                jockeyLiveComment = if (highSpeed) "\"Nggak, jebol ini mesin!\"" else "\"Nggak dulu bos, gigi sekarang masih enak!\"",
+                feedback = RaceFeedback("JOKI NGEYEL! (GIGI KE 1 DITOLAK)", FeedbackTone.WARN, 1.3f),
             )
         }
+        soundEngine.playShiftPop()
+        if (!isManual) {
+            return current.copy(
+                player = p.copy(boostTimer = max(p.boostTimer, 0.85f), exhaustFlameTimer = 0.35f, rpmNormalized = (p.rpmNormalized + 0.22f).coerceAtMost(0.92f)),
+                downshiftCooldownSec = 2.2f,
+                postDownshiftGeberTimer = 2.4f,
+                jockeyLiveComment = "\"Kickdown CVT gas!\"",
+                feedback = RaceFeedback("JOKI KICKDOWN CVT!", FeedbackTone.GOOD, 1.1f),
+            )
+        }
+        return current.copy(
+            jockeyDownshiftToOneActive = true,
+            jockeyDownshiftStepTimer = 0.05f,
+            downshiftCooldownSec = 4.0f,
+            jockeyLiveComment = "\"Siap bos, turun bertahap ke gigi 1!\"",
+            feedback = RaceFeedback("TURUN GIGI KE 1...", FeedbackTone.WARN, 1.2f),
+        )
+    }
+
+    /** #8 Endurance Wheelie: toggle AI jockey wheelie on/off. */
+    fun toggleEnduranceJockeyWheelie(current: RaceSnapshot): RaceSnapshot {
+        if (!current.isEnduranceWheelie || current.phase != RacePhase.RACING) return current
+        val nextOn = !current.enduranceJockeyWheelieOn
+        val morale = current.activePermanentJockey?.morale ?: current.activeSecondJockey?.morale ?: current.activeRookieDriver?.morale ?: 80
+        if (nextOn && Random.nextFloat() < (0.28f - morale * 0.002f).coerceAtLeast(0.02f)) {
+            return current.copy(
+                jockeyLiveComment = "\"Goyang bos, takut kebalik!\"",
+                feedback = RaceFeedback("JOKI RAGU WHEELIE!", FeedbackTone.WARN, 1.0f),
+            )
+        }
+        return current.copy(
+            enduranceJockeyWheelieOn = nextOn,
+            jockeyLiveComment = if (nextOn) "\"Ban depan naik bos! Jaga keseimbangan!\"" else "\"Oke ban depan turun.\"",
+            feedback = RaceFeedback(if (nextOn) "WHEELIE ON!" else "WHEELIE OFF", FeedbackTone.GOOD, 0.9f),
+        )
+    }
+
+    /** #8 Endurance Wheelie: Pit stop (quick = tire+cool, full = tire+oil+fuel+cool). */
+    fun performEndurancePitStop(current: RaceSnapshot, fullService: Boolean): RaceSnapshot {
+        if (!current.isEnduranceWheelie || current.phase != RacePhase.RACING) return current
+        if (current.endurancePitCooldownSec > 0f) return current
+        soundEngine.playUpgrade()
+        val timePenalty = if (fullService) 2.2f else 1.1f
+        val p = current.player
+        return current.copy(
+            player = p.copy(
+                speedMs = max(0f, p.speedMs * (if (fullService) 0.25f else 0.45f)),
+                engineTempC = if (fullService) 72f else max(76f, p.engineTempC - 26f),
+            ),
+            endurancePitCount = current.endurancePitCount + 1,
+            enduranceTirePct = 100f,
+            enduranceFuelPct = if (fullService) 100f else (current.enduranceFuelPct + 35f).coerceAtMost(100f),
+            enduranceOilPct = if (fullService) 100f else current.enduranceOilPct,
+            endurancePitCooldownSec = timePenalty + 3.5f,
+            enduranceWarningText = null,
+            feedback = RaceFeedback(if (fullService) "PIT LENGKAP! MOTOR SEGAR" else "PIT CEPAT! BAN BARU", FeedbackTone.GOOD, 1.5f),
+            jockeyLiveComment = if (fullService) "\"Mantap tim pit cepat banget!\"" else "\"Lanjut gaspol bos!\"",
+        )
+    }
+
+    /** #12 Team 3 vs 3 special team tactic order. */
+    fun setTeamTacticOrder(current: RaceSnapshot, orderLabel: String): RaceSnapshot {
+        if (!current.team3v3Active || current.phase != RacePhase.RACING) return current
+        return current.copy(
+            team3v3OrderLabel = orderLabel,
+            jockeyLiveComment = "\"Siap instruksi tim: $orderLabel!\"",
+            feedback = RaceFeedback("TAKTIk TIM: $orderLabel", FeedbackTone.NITRO, 1.2f),
+        )
     }
 
     fun activateNitro(current: RaceSnapshot): RaceSnapshot {
@@ -1707,10 +1757,185 @@ class RaceEngine(
         val startWinOpen = !current.momentumStartUsed && prog <= startWinWidth
         val momentumOpen = current.momentumUsesLeft > 0 && (startWinOpen || slipWinOpen)
 
+        // ── Seventh Big Update Live Mechanics Tick ──
+        var v7Player = playerWithFinish
+        var v7Feedback = feedback
+        var v7Comment = current.jockeyLiveComment
+        var v7DownActive = current.jockeyDownshiftToOneActive
+        var v7DownTimer = current.jockeyDownshiftStepTimer
+        var v7PostGeber = max(0f, current.postDownshiftGeberTimer - dt)
+        var v7Shake = screenShake
+
+        // #14 Gradual GIGI KE 1 step-down (6->5->4->3->2->1)
+        if (v7DownActive && current.isAiDrivingPlayerBike && nextPhase == RacePhase.RACING) {
+            v7DownTimer -= dt
+            if (v7DownTimer <= 0f) {
+                val curG = v7Player.gear
+                if (curG > 1) {
+                    val ng = curG - 1
+                    val overRev = v7Player.speedKmh > 130f
+                    val isRookie = current.activeRookieDriver != null
+                    val heatAdd = if (current.isSmuggledChaos) 9f else if (overRev) 7f else 3f
+                    val slipFactor = if (overRev && (isRookie || current.isSmuggledChaos)) 0.90f else 0.96f
+                    soundEngine.playShiftPop()
+                    v7Player = v7Player.copy(
+                        gear = ng,
+                        rpmNormalized = (v7Player.rpmNormalized + 0.16f).coerceAtMost(if (current.isSmuggledChaos) 1.0f else 0.96f),
+                        speedMs = max(0f, v7Player.speedMs * slipFactor),
+                        engineTempC = v7Player.engineTempC + heatAdd,
+                        exhaustFlameTimer = 0.25f,
+                    )
+                    v7Shake = max(v7Shake, if (overRev) 0.35f else 0.15f)
+                    v7DownTimer = 0.24f
+                    if (ng == 1) {
+                        v7DownActive = false
+                        v7PostGeber = 2.8f
+                        v7Comment = "\"Udah di GIGI 1! Pencet GEBER buat nyentak!\""
+                        v7Feedback = RaceFeedback("GIGI 1 SIAP! GEBER!", FeedbackTone.GOOD, 1.3f)
+                    } else {
+                        v7Comment = "\"Turun gigi $ng...\""
+                        v7Feedback = RaceFeedback("GIGI $ng...", FeedbackTone.WARN, 0.4f)
+                    }
+                } else {
+                    v7DownActive = false
+                }
+            }
+        }
+
+        // #4 Elimination 12-motor countdown & knockout
+        var elimCd = current.eliminationCountdownSec
+        var elimAlive = current.eliminationTotalAlive
+        var elimLast = current.eliminationLastText
+        var elimPlayerPos = current.eliminationPlayerEliminatedPos
+        var elimNames = current.eliminatedRacerNames
+        if (current.mode == RaceMode.ELIMINATION && nextPhase == RacePhase.RACING && elimAlive > 2) {
+            elimCd -= dt
+            if (elimCd <= 0f) {
+                val aliveList = buildList {
+                    add("player" to v7Player.distanceM)
+                    val oppLabel = current.opponentSetup.rivalName
+                    if (oppLabel !in elimNames) add(oppLabel to opponentWithFinish.distanceM)
+                    updatedExtras.forEach { ex -> if (ex.label !in elimNames) add(ex.label to ex.state.distanceM) }
+                }.sortedBy { it.second }
+                val dropCount = if (current.eliminationDoubleNext && aliveList.size >= 4) 2 else 1
+                val dropped = aliveList.take(dropCount)
+                val newSet = elimNames.toMutableSet()
+                dropped.forEach { (n, _) ->
+                    if (n == "player" && elimPlayerPos == null) {
+                        elimPlayerPos = aliveList.size
+                        elimLast = "KAMU GUGUR DI POSISI #$elimPlayerPos!"
+                        v7Feedback = RaceFeedback(elimLast, FeedbackTone.BAD, 2.0f)
+                    } else {
+                        newSet.add(n)
+                        elimLast = "${n} GUGUR! (Sisa ${(aliveList.size - dropCount).coerceAtLeast(2)})"
+                        v7Feedback = RaceFeedback(elimLast, FeedbackTone.WARN, 1.3f)
+                    }
+                }
+                elimNames = newSet
+                elimAlive = (elimAlive - dropCount).coerceAtLeast(2)
+                elimCd = (current.eliminationIntervalSec - (12 - elimAlive) * 0.25f).coerceAtLeast(2.6f)
+            }
+        }
+
+        // #7 Heavy rain mid-race intensity change
+        var rainInt = current.rainIntensity
+        var rainEvt = current.rainEventText
+        var rainChanged = current.rainChangedOnce
+        if ((current.mode == RaceMode.HEAVY_RAIN || current.weather == WeatherCondition.RAIN) && nextPhase == RacePhase.RACING) {
+            if (!rainChanged && (v7Player.distanceM / goalMeters) > 0.45f) {
+                rainChanged = true
+                if (Random.nextFloat() < 0.55f) {
+                    rainInt = (rainInt + 0.22f).coerceAtMost(1.0f)
+                    rainEvt = "Hujan makin deras! Waspada spin!"
+                } else {
+                    rainInt = (rainInt - 0.25f).coerceAtLeast(0.20f)
+                    rainEvt = "Hujan reda, trek mulai kering!"
+                }
+                v7Feedback = RaceFeedback(rainEvt, FeedbackTone.WARN, 1.8f)
+            }
+            // Engine cools slightly faster in rain
+            v7Player = v7Player.copy(engineTempC = max(65f, v7Player.engineTempC - dt * 2.2f * rainInt))
+        }
+
+        // #8 Endurance Wheelie zones, balance, wear & scoring
+        var wlZone = current.enduranceZoneActive
+        var wlBal = current.enduranceBalance
+        var wlPlayerM = current.endurancePlayerWheelieM
+        var wlBestM = current.enduranceBestWheelieM
+        var wlOppM = current.enduranceOppWheelieM
+        var wlTire = current.enduranceTirePct
+        var wlFuel = current.enduranceFuelPct
+        var wlOil = current.enduranceOilPct
+        var wlWarn = current.enduranceWarningText
+        var wlJockeyOn = current.enduranceJockeyWheelieOn
+        if (current.isEnduranceWheelie && nextPhase == RacePhase.RACING) {
+            val prog = (v7Player.distanceM / goalMeters.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            wlZone = (prog in 0.16f..0.34f) || (prog in 0.52f..0.72f) || (prog in 0.82f..0.94f)
+            val drainMult = if (current.isSmuggledChaos) 1.5f else 1.0f
+            wlTire = max(0f, wlTire - dt * (if (wlJockeyOn || current.isWheelieHeld) 2.8f else 1.3f) * drainMult)
+            wlFuel = max(0f, wlFuel - dt * (if (gasHeld || current.isAiDrivingPlayerBike) 1.7f else 0.7f))
+            wlOil = max(0f, wlOil - dt * 0.9f)
+            val lifting = if (current.isAiDrivingPlayerBike) wlJockeyOn else current.isWheelieHeld
+            if (lifting && v7Player.speedMs > 8f) {
+                val gainM = v7Player.speedMs * dt * (if (wlZone) 1.5f else 0.7f) * (if (current.weather == WeatherCondition.RAIN) 1.5f else 1.0f)
+                wlPlayerM += gainM
+                if (gainM * 12f > wlBestM) wlBestM = max(wlBestM, wlPlayerM * 0.35f)
+                val drift = (if (current.driverTrait == JockeyTrait.WHEELIE_PRO) 0.18f else 0.38f) * (if (v7Player.nitroActiveTimer > 0f) 1.6f else 1.0f)
+                wlBal = (wlBal + (Random.nextFloat() - 0.38f) * drift * dt * 3.5f).coerceIn(-1f, 1f)
+                if (current.jockeyInstruction == JockeyInstruction.TAHAN || current.jockeyInstruction == JockeyInstruction.AMAN) {
+                    wlBal *= 0.80f
+                }
+                if (kotlin.math.abs(wlBal) >= 0.98f) {
+                    wlBal = 0f
+                    wlJockeyOn = false
+                    v7Player = v7Player.copy(speedMs = v7Player.speedMs * 0.45f, wheelieAngleDeg = 0f)
+                    wlTire = max(0f, wlTire - 12f)
+                    v7Feedback = RaceFeedback("KEBALIK! POIN ZONA HANGUS!", FeedbackTone.BAD, 1.5f)
+                }
+            } else {
+                wlBal *= 0.88f
+            }
+            wlOppM += updatedOpponent.speedMs * dt * (if (wlZone) 0.85f else 0.25f)
+            wlWarn = when {
+                wlFuel < 20f -> "BENSIN MAU HABIS! MASUK PIT!"
+                wlTire < 25f -> "BAN BOTAK! MASUK PIT!"
+                wlOil < 25f -> "OLI TUA! MESIN RAWAN JEBOL!"
+                else -> null
+            }
+        }
+
+        // #15 Smuggled chaos: hotter engines, wilder smoke, higher top speed tracking
+        if (current.isSmuggledChaos && nextPhase == RacePhase.RACING) {
+            v7Player = v7Player.copy(engineTempC = v7Player.engineTempC + dt * 2.4f)
+            if (Random.nextFloat() < dt * 8f) {
+                particles.add(smokeParticle(v7Player.distanceM, isPlayer = true, intense = true, twoStroke = true))
+            }
+        }
+
+        // #12 Team 3 vs 3 live position scoring (sum of finish positions, lower wins!)
+        var t3PlayerScore = current.team3v3ScorePlayer
+        var t3EnemyScore = current.team3v3ScoreEnemy
+        if (current.team3v3Active && updatedExtras.size >= 4) {
+            val ranked = buildList {
+                add(true to v7Player.distanceM)
+                add(false to opponentWithFinish.distanceM)
+                updatedExtras.forEach { ex -> add(ex.isTeammate to ex.state.distanceM) }
+            }.sortedByDescending { it.second }
+            var pSum = 0
+            var eSum = 0
+            ranked.forEachIndexed { idx, (isMine, _) ->
+                if (isMine) pSum += idx + 1 else eSum += idx + 1
+            }
+            t3PlayerScore = pSum
+            t3EnemyScore = eSum
+        }
+
+        val nextMaxSpeed = max(current.maxSpeedKmhRecorded, v7Player.speedKmh.toInt())
+
         return current.copy(
             phase = nextPhase,
             raceTimeSec = nextRaceTime,
-            player = playerWithFinish,
+            player = v7Player,
             opponent = opponentWithFinish,
             extraRacers = updatedExtras,
             wheelieHoldAccumSec = nextWheelieAccum,
@@ -1718,15 +1943,41 @@ class RaceEngine(
             wheelieStyleText = nextWheelieStyle,
             crowdCheerIntensity = nextCheerIntensity,
             crowdCheerText = nextCheerText,
-            screenShake = screenShake,
+            screenShake = v7Shake,
             cameraDistanceM = camDist,
             cameraZoom = 1f,
             instructionCooldownSec = max(0f, current.instructionCooldownSec - dt),
             downshiftCooldownSec = max(0f, current.downshiftCooldownSec - dt),
-            postDownshiftGeberTimer = max(0f, current.postDownshiftGeberTimer - dt),
+            postDownshiftGeberTimer = v7PostGeber,
+            jockeyDownshiftToOneActive = v7DownActive,
+            jockeyDownshiftStepTimer = v7DownTimer,
+            jockeyLiveComment = v7Comment,
             momentumActiveTimer = max(0f, current.momentumActiveTimer - dt),
             momentumWindowOpen = momentumOpen,
-            feedback = feedback,
+            eliminationCountdownSec = elimCd,
+            eliminationTotalAlive = elimAlive,
+            eliminationLastText = elimLast,
+            eliminationPlayerEliminatedPos = elimPlayerPos,
+            eliminatedRacerNames = elimNames,
+            rainIntensity = rainInt,
+            rainEventText = rainEvt,
+            rainChangedOnce = rainChanged,
+            enduranceZoneActive = wlZone,
+            enduranceBalance = wlBal,
+            enduranceJockeyWheelieOn = wlJockeyOn,
+            endurancePlayerWheelieM = wlPlayerM,
+            enduranceBestWheelieM = wlBestM,
+            enduranceOppWheelieM = wlOppM,
+            endurancePitCount = current.endurancePitCount,
+            enduranceTirePct = wlTire,
+            enduranceFuelPct = wlFuel,
+            enduranceOilPct = wlOil,
+            endurancePitCooldownSec = max(0f, current.endurancePitCooldownSec - dt),
+            enduranceWarningText = wlWarn,
+            team3v3ScorePlayer = t3PlayerScore,
+            team3v3ScoreEnemy = t3EnemyScore,
+            maxSpeedKmhRecorded = nextMaxSpeed,
+            feedback = v7Feedback,
             particles = particles.takeLast(125),
             result = result,
             replayRecording = replayRec,
@@ -1774,16 +2025,18 @@ class RaceEngine(
                 ),
             )
         }
+        val cancelDownshift = instruction == JockeyInstruction.TAHAN || instruction == JockeyInstruction.AMAN
         val comment = when (instruction) {
             JockeyInstruction.FOKUS -> "\"Siap bos, FOKUS gaspol top speed!\""
-            JockeyInstruction.GEBER -> if (current.postDownshiftGeberTimer > 0f) "\"HABIS TURUN GIGI LANGSUNG GEBER! NYENTAK!\"" else "\"Gua geber jaga RPM!\""
-            JockeyInstruction.TAHAN -> "\"Oke, ban depan gua tahan napak aspal!\""
-            JockeyInstruction.AMAN -> "\"Siap bos, main aman jaga suhu!\""
+            JockeyInstruction.GEBER -> if (current.postDownshiftGeberTimer > 0f) "\"HABIS TURUN GIGI 1 LANGSUNG GEBER! NYENTAK!\"" else "\"Gua geber jaga RPM!\""
+            JockeyInstruction.TAHAN -> if (current.jockeyDownshiftToOneActive) "\"Siap, batal turun gigi! Tahan di gigi ${current.player.gear}!\"" else "\"Oke, ban depan gua tahan napak aspal!\""
+            JockeyInstruction.AMAN -> if (current.jockeyDownshiftToOneActive) "\"Aman bos, berhenti turun di gigi ${current.player.gear}!\"" else "\"Siap bos, main aman jaga suhu!\""
             JockeyInstruction.MOMENTUM -> "\"Siap cari celah!\""
         }
         return current.copy(
             jockeyInstruction = instruction,
             instructionCooldownSec = 3.5f,
+            jockeyDownshiftToOneActive = if (cancelDownshift) false else current.jockeyDownshiftToOneActive,
             jockeyLiveComment = comment,
             feedback = RaceFeedback("INSTRUKSI: ${instruction.shortLabel}", FeedbackTone.GOOD, 1.3f),
         )

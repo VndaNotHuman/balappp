@@ -557,15 +557,16 @@ fun JockeyTransferSection(
                     ) { Text("LEPAS", color = RedlineCrimson, fontSize = 9.5.sp, fontWeight = FontWeight.Black) }
                 }
             } else {
-                Text("KANDIDAT TRANSFER JOKI KEDUA", color = SodiumAmber, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                Text("KANDIDAT TRANSFER JOKI KEDUA (Cukup balap 2×, tanpa syarat Rep!)", color = SodiumAmber, fontSize = 10.sp, fontWeight = FontWeight.Black)
                 TransferJockeyCatalog.all.forEach { cand ->
                     val racesVs = jt.racesVsCandidate[cand.id] ?: 0
-                    val unlocked = racesVs >= cand.reqRacesAgainst && rep >= cand.reqReputation
+                    val rem = (cand.reqRacesAgainst - racesVs).coerceAtLeast(0)
+                    val unlocked = racesVs >= cand.reqRacesAgainst
                     val canBuy = unlocked && state.progress.coins >= cand.transferFee
                     Surface(
                         color = NightSurface,
                         shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(1.dp, if (unlocked) NitroCyan.copy(alpha = 0.6f) else NightBorder),
+                        border = BorderStroke(1.dp, if (unlocked) TachGreen.copy(alpha = 0.7f) else NightBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -577,7 +578,6 @@ fun JockeyTransferSection(
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(cand.name, color = TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Black)
                                     V6Badge(cand.trait.label, NitroCyan)
-                                    V6Badge("≤${cand.maxCcAllowed}cc", SodiumAmber)
                                 }
                                 Text(
                                     "${cand.originTeam} • Skill ${(cand.skillRating * 100).toInt()}% • Gaji ${formatCoins(cand.salaryPerCycle)}/3 balap",
@@ -585,8 +585,9 @@ fun JockeyTransferSection(
                                     fontSize = 9.sp,
                                 )
                                 Text(
-                                    "Syarat: Balap $racesVs/${cand.reqRacesAgainst}× • Rep $rep/${cand.reqReputation}",
-                                    color = if (unlocked) TachGreen else Color(0xFFFF8AA0),
+                                    if (unlocked) "Siap direkrut! Biaya transfer: ${if (cand.transferFee == 0) "GRATIS" else "${formatCoins(cand.transferFee)} Koin"}"
+                                    else "Balap lawan dia $racesVs/${cand.reqRacesAgainst} kali ($rem lagi biar bisa direkrut)",
+                                    color = if (unlocked) TachGreen else SodiumAmber,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -602,7 +603,11 @@ fun JockeyTransferSection(
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("recruit_second_${cand.id}"),
                             ) {
                                 Text(
-                                    if (unlocked) "BELI ${formatCoins(cand.transferFee)}" else "KUNCI",
+                                    when {
+                                        !unlocked -> "KUNCI"
+                                        cand.transferFee == 0 -> "GRATIS"
+                                        else -> "BELI ${formatCoins(cand.transferFee)}"
+                                    },
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Black,
                                 )
@@ -799,8 +804,10 @@ private fun CustomOrderCard(
 fun LicensePanel(
     unlockedLevel: Int,
     reputation: Int,
-    tournamentWins: Int,
-    raceWins: Int,
+    tournamentWins: Int = 0,
+    raceWins: Int = 0,
+    coins: Int = 0,
+    onBuyLicense: (Int) -> Unit = {},
 ) {
     Surface(
         color = NightSurface,
@@ -808,17 +815,18 @@ fun LicensePanel(
         border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.6f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("LISENSI BALAP MOGE (Lv.$unlockedLevel/5)", color = CoinGold, fontWeight = FontWeight.Black, fontSize = 11.5.sp)
-            Text("Rep: $reputation • Juara Turnamen: $tournamentWins • Menang: $raceWins", color = TextSecondary, fontSize = 9.5.sp)
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("LISENSI BALAP MOGE (Lv.$unlockedLevel/2)", color = CoinGold, fontWeight = FontWeight.Black, fontSize = 11.5.sp)
+            Text("Motor 250cc & 400cc langsung kebuka! Di atas 600cc pilih: Reputasi ATAU bayar koin.", color = TextSecondary, fontSize = 9.5.sp)
             LicenseCatalog.all.forEach { lic ->
                 val ok = unlockedLevel >= lic.level
+                val repLeft = (lic.reqReputation - reputation).coerceAtLeast(0)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(7.dp))
                         .background(if (ok) Color(0xFF0E2920) else NightBg)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -826,12 +834,22 @@ fun LicensePanel(
                         Text(lic.name, color = if (ok) TachGreen else TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
                         Text(
                             if (ok) "Terbuka: ${lic.unlockedClassLabel}"
-                            else "Syarat: Rep ${lic.reqReputation} • Turnamen ${lic.reqTournamentWins} • Menang ${lic.reqRaceWins}",
+                            else "Rep kurang $repLeft lagi ATAU bayar ${formatCoins(lic.coinPrice)} Koin",
                             color = TextSecondary,
                             fontSize = 9.sp,
                         )
                     }
-                    Text(if (ok) "AKTIF" else "KUNCI", color = if (ok) TachGreen else TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    if (ok) {
+                        Text("AKTIF", color = TachGreen, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                    } else if (lic.level > 0) {
+                        Button(
+                            onClick = { onBuyLicense(lic.level) },
+                            enabled = coins >= lic.coinPrice,
+                            colors = ButtonDefaults.buttonColors(containerColor = CoinGold, contentColor = NightBg),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("BELI", fontSize = 9.5.sp, fontWeight = FontWeight.Black) }
+                    }
                 }
             }
         }
