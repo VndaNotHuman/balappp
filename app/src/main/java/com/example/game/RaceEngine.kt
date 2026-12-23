@@ -6,11 +6,13 @@ import com.example.data.BikeColorOption
 import com.example.data.BikeCondition
 import com.example.data.BikeCustomization
 import com.example.data.BikeDefinition
+import com.example.data.BikeFrameMod
 import com.example.data.BikeTuning
 import com.example.data.BikeUpgradeState
 import com.example.data.CarbEvalResult
 import com.example.data.CarbFuelCalculator
 import com.example.data.CareerStage
+import com.example.data.EcuMapEval
 import com.example.data.ExhaustBrand
 import com.example.data.FuelType
 import com.example.data.GhostFrame
@@ -312,6 +314,12 @@ class RaceEngine(
         teamMatchState: TeamMatchState? = null,
         teammateName: String = "Rekan Tim",
         teammateBikeId: String? = null,
+        frameMod: BikeFrameMod = BikeFrameMod.STOCK,
+        ecuEval: EcuMapEval? = null,
+        sponsorStickerText: String = "",
+        restorationStage: Int = 5,
+        hasPillionPassenger: Boolean = false,
+        policeChanceBoost: Float = 0f,
     ): RaceSnapshot {
         gasHeld = false
         geberHeld = false
@@ -379,6 +387,9 @@ class RaceEngine(
             rareParts = effectiveRareParts,
             jockeyWeightOverrideKg = jockeyWeightOverride,
             tireWidthStyle = if (isRelayRace2) com.example.data.TireWidthStyle.NORMAL else playerCustom.tireWidthStyle,
+            frameMod = if (isRelayRace2) BikeFrameMod.STOCK else frameMod,
+            ecuEval = if (isRelayRace2) null else ecuEval,
+            hasPillionPassenger = if (isRelayRace2) false else hasPillionPassenger,
         )
 
         val helmetHex = when {
@@ -397,6 +408,10 @@ class RaceEngine(
             bike = riderBike,
             custom = if (isRelayRace2) BikeCustomization(exhaustBrand = ExhaustBrand.PROLINER) else playerCustom,
             teamNameSticker = "",
+            sponsorStickerText = if (isRelayRace2) "" else sponsorStickerText,
+            frameMod = if (isRelayRace2) BikeFrameMod.STOCK else frameMod,
+            restorationStage = if (isRelayRace2) 5 else restorationStage,
+            showPillionPassenger = if (isRelayRace2) false else hasPillionPassenger,
         ).copy(riderHelmetHex = helmetHex, riderShirtHex = shirtHex)
 
         val engBike = riderSwapBike ?: riderBike
@@ -467,14 +482,15 @@ class RaceEngine(
         val gearShiftBias = ((playerTuning.gearRatio - 1f) * 0.03f)
         val jockeyBonus = jockey?.greenZoneBonus ?: 0f
         val bonus = (playerStats.shiftWindowBonus + jockeyBonus).coerceAtMost(0.11f)
-        val greenLow = (if (engBike.transmission.isManual) 0.68f else 0.62f) - bonus + rpmLimitBonus * 0.55f + gearShiftBias
-        val greenHigh = (if (engBike.transmission.isManual) 0.89f else 0.85f) + rpmLimitBonus * 0.65f + jockeyBonus * 0.35f + gearShiftBias * 0.5f
+        val greenLow = (if (riderBike.transmission.isManual) 0.68f else 0.62f) - bonus + rpmLimitBonus * 0.55f + gearShiftBias
+        val greenHigh = (if (riderBike.transmission.isManual) 0.89f else 0.85f) + rpmLimitBonus * 0.65f + jockeyBonus * 0.35f + gearShiftBias * 0.5f
 
         val highRpmHeat = ((playerStats.rpmLimit - 11500).coerceAtLeast(0) / 3500f) * 0.16f
         val sleepHeat = if (riderBike.isSleepEngine || engBike.isSleepEngine) 0.18f else 0f
         val baseHeat = (riderUpgrades.engineSpec.heatLoad + highRpmHeat + sleepHeat) *
             fuel.heatMult *
             carbEval.heatMult *
+            (ecuEval?.heatMult ?: 1f) *
             OilServiceHelper.heatMultFor(effectiveOil) *
             (activeRental?.overheatRiskMult ?: 1f)
 
@@ -537,8 +553,14 @@ class RaceEngine(
 
     fun startCountdown(current: RaceSnapshot, confirmedBetCoins: Int): RaceSnapshot {
         if (current.phase != RacePhase.INTRO) return current
-        // Occasional random street police raid in Balap Liar (QUICK_RACE) when not pink slip!
-        if (!raidCheckedThisRace && current.mode == RaceMode.QUICK_RACE && !current.pinkSlipBet && !current.isAiDrivingPlayerBike && Random.nextFloat() < 0.22f) {
+        // Occasional random street police raid in Balap Liar / Malam Minggu / Tantang Jalanan!
+        val raidChance = when (current.mode) {
+            RaceMode.WEEKEND_EVENT -> 0.42f
+            RaceMode.CITY_DUEL -> 0.25f
+            RaceMode.QUICK_RACE -> 0.22f
+            else -> 0f
+        }
+        if (!raidCheckedThisRace && raidChance > 0f && !current.pinkSlipBet && !current.isAiDrivingPlayerBike && Random.nextFloat() < raidChance) {
             raidCheckedThisRace = true
             soundEngine.playSiren()
             val startX = current.player.distanceM
@@ -619,8 +641,7 @@ class RaceEngine(
         val wasHeld = clutchHeld
         clutchHeld = held
         var updated = current.copy(isClutchHeld = held)
-        val engBike = current.swappedEngineBike ?: current.playerBike
-        if (!held && wasHeld && current.phase == RacePhase.RACING && engBike.transmission.isManual) {
+        if (!held && wasHeld && current.phase == RacePhase.RACING && current.playerBike.transmission.isManual) {
             if (current.player.rpmNormalized in current.greenZoneLow..current.greenZoneHigh && current.player.distanceM < 25f) {
                 soundEngine.playClutchSnap()
                 updated = updated.copy(
@@ -704,8 +725,7 @@ class RaceEngine(
 
     fun shiftGear(current: RaceSnapshot): RaceSnapshot {
         if (current.phase != RacePhase.RACING) return current
-        val engBike = current.swappedEngineBike ?: current.playerBike
-        if (!engBike.transmission.isManual) return current
+        if (!current.playerBike.transmission.isManual) return current
         if (current.player.gear >= 5) return current
 
         val p = current.player
@@ -848,7 +868,7 @@ class RaceEngine(
             rpmNormalized = pitchScaleRpm,
             gasActive = gasHeld || geberHeld || (current.isAiDrivingPlayerBike && current.phase == RacePhase.RACING) || (current.phase == RacePhase.REPLAY && !current.replayPaused),
             nitroActive = current.player.nitroActiveTimer > 0f,
-            isManual = engBike.transmission.isManual,
+            isManual = current.playerBike.transmission.isManual,
             isTwoStroke = engBike.isTwoStroke,
             active = engineAudible,
             isSleepEngine = engBike.isSleepEngine || current.playerBike.isSleepEngine,
@@ -1703,7 +1723,7 @@ class RaceEngine(
         val weatherTopMult = if (!isRain && hasWetTire) 0.97f else 1.0f
         val venueGrip = snapshot.trackVenue.gripMult
 
-        val isManual = bike.transmission.isManual
+        val isManual = snapshot.playerBike.transmission.isManual
         val rpmLimitFactor = stats.rpmLimit / 9000f
         val manualTopEndBonus = if (isManual) 1.045f + (p.perfectShiftStreak * 0.014f) else 1.0f
         val topSpeedMs = (stats.topSpeedKmh / 3.6f) * manualTopEndBonus * weatherTopMult * (if (p.nitroActiveTimer > 0f) 1.19f else 1.0f)
@@ -1861,7 +1881,7 @@ class RaceEngine(
 
         val rainFactor = if (snapshot.weather == WeatherCondition.RAIN && snapshot.playerTire != TireCompound.WET) 0.84f else 1.0f
         val venueGrip = snapshot.trackVenue.gripMult
-        val isManual = bike.transmission.isManual
+        val isManual = snapshot.playerBike.transmission.isManual
         val manualTopEnd = if (isManual) 1.045f + streak * 0.012f else 1.0f
         val topSpeedMs = (stats.topSpeedKmh / 3.6f) * (0.94f + skill * 0.11f) * manualTopEnd * (if (nitroActive > 0f) 1.19f else 1.0f)
         val baseAccel = (4.25f + stats.accelRating * 2.85f + stats.gripBonus * 2.6f) * (0.90f + skill * 0.15f) * rainFactor * venueGrip

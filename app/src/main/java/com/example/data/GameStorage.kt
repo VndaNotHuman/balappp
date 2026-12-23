@@ -88,6 +88,25 @@ data class SavedProgress(
     val jockeyControlModeKey: String = JockeyControlMode.SELF.key,
     /** Selected rental jockey ID */
     val selectedRentalJockeyId: String = "rj_tengah",
+    // ── Fourth Big Update: 15 new features (backward-compatible defaults) ──
+    val ownedWorkshop: OwnedWorkshopState = OwnedWorkshopState(),
+    val leagueSeason: LeagueSeasonState = LeagueSeasonState(),
+    val activeSponsorContract: ActiveSponsorContract? = null,
+    val storyMode: StoryModeState = StoryModeState(),
+    val frameModByBike: Map<String, BikeFrameMod> = emptyMap(),
+    val ecuMapsBySlot: Map<String, EcuMapCurve> = mapOf(
+        EcuMapSlot.HARIAN.key to EcuMapCurve.DEFAULT_HARIAN,
+        EcuMapSlot.DRAG.key to EcuMapCurve.DEFAULT_DRAG,
+        EcuMapSlot.FFA.key to EcuMapCurve.DEFAULT_FFA,
+    ),
+    val activeEcuMapSlotKey: String = EcuMapSlot.HARIAN.key,
+    val partsMarket: PartsMarketState = PartsMarketState(),
+    val weekendEvent: WeekendEventState = WeekendEventState(),
+    val fullTeamMembers: List<FullTeamMember> = emptyList(),
+    val livingJockey: LivingJockeyState = LivingJockeyState(),
+    val restorationStageByBike: Map<String, Int> = emptyMap(),
+    val basecamp: BasecampState = BasecampState(),
+    val touring: TouringState = TouringState(),
     val wins: Int = 0,
     val losses: Int = 0,
     val muted: Boolean = false,
@@ -114,6 +133,26 @@ data class SavedProgress(
     fun tuningOf(bikeId: String): BikeTuning = tuningByBike[bikeId] ?: BikeTuning.DEFAULT
 
     fun customOf(bikeId: String): BikeCustomization = customByBike[bikeId] ?: BikeCustomization()
+
+    fun frameModOf(bikeId: String): BikeFrameMod = frameModByBike[bikeId] ?: BikeFrameMod.STOCK
+
+    fun restorationStageOf(bikeId: String): Int = (restorationStageByBike[bikeId] ?: 5).coerceIn(0, 5)
+
+    val activeEcuMapSlot: EcuMapSlot
+        get() = EcuMapSlot.entries.firstOrNull { it.key == activeEcuMapSlotKey } ?: EcuMapSlot.HARIAN
+
+    fun ecuCurveOf(slot: EcuMapSlot = activeEcuMapSlot): EcuMapCurve =
+        ecuMapsBySlot[slot.key] ?: when (slot) {
+            EcuMapSlot.HARIAN -> EcuMapCurve.DEFAULT_HARIAN
+            EcuMapSlot.DRAG -> EcuMapCurve.DEFAULT_DRAG
+            EcuMapSlot.FFA -> EcuMapCurve.DEFAULT_FFA
+        }
+
+    fun activeSponsorSticker(): String =
+        activeSponsorContract?.def?.stickerText ?: ""
+
+    fun isBikeLockedByJockey(bikeId: String): Boolean =
+        livingJockey.assignedPlayerBikeId == bikeId || bikeId in livingJockey.ownedBikeIds
 
     fun swappedEngineIdOf(bikeId: String): String? =
         swappedEngineByBike[bikeId]?.takeIf { it.isNotBlank() && it != bikeId }
@@ -448,6 +487,152 @@ class GameStorage(context: Context) {
                 } else null
             }
 
+            val owState = json.optJSONObject("ownedWorkshop")?.let { obj ->
+                val jobs = mutableListOf<WorkshopCustomerJob>()
+                obj.optJSONArray("jobs")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val jo = arr.optJSONObject(i) ?: continue
+                        val jt = WorkshopJobType.entries.firstOrNull { it.name == jo.optString("type") } ?: WorkshopJobType.SERVIS_RINGAN
+                        jobs.add(WorkshopCustomerJob(jo.optString("id", "wj_$i"), jo.optString("cust", "Pelanggan"), jo.optString("bikeId", "beat_karbu"), jt, jo.optInt("pay", jt.basePayout), jo.optInt("prog", 0), jo.optString("note", "")))
+                    }
+                }
+                val staff = mutableSetOf<String>()
+                obj.optJSONArray("staff")?.let { arr -> for (i in 0 until arr.length()) staff.add(arr.getString(i)) }
+                OwnedWorkshopState(
+                    level = obj.optInt("level", 1).coerceIn(1, 5),
+                    stockParts = obj.optInt("stock", 10).coerceAtLeast(0),
+                    hiredStaffIds = staff,
+                    activeJobs = jobs.ifEmpty { WorkshopCatalog.initialJobs(obj.optInt("level", 1)) },
+                    totalJobsDone = obj.optInt("done", 0),
+                    totalEarnedCoins = obj.optInt("earned", 0),
+                    jockeyHelping = obj.optBoolean("jockeyHelp", false),
+                )
+            } ?: OwnedWorkshopState(activeJobs = WorkshopCatalog.initialJobs(1))
+
+            val leagueState = json.optJSONObject("leagueSeason")?.let { obj ->
+                val entries = mutableListOf<LeagueEntry>()
+                obj.optJSONArray("entries")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val eo = arr.optJSONObject(i) ?: continue
+                        entries.add(LeagueEntry(eo.optString("id"), eo.optString("name"), eo.optString("bikeId", "beat_karbu"), eo.optInt("pts", 0), eo.optBoolean("isP", false), eo.optBoolean("isJ", false)))
+                    }
+                }
+                LeagueSeasonState(
+                    seasonNumber = obj.optInt("season", 1).coerceAtLeast(1),
+                    currentRound = obj.optInt("round", 1).coerceIn(1, 11),
+                    entries = entries.ifEmpty { LeagueCatalog.defaultEntries(permJockey?.candidate?.name, permJockey?.candidateId) },
+                    trophiesWon = obj.optInt("trophies", 0),
+                    lastSummary = obj.optString("lastSum", ""),
+                )
+            } ?: LeagueSeasonState(entries = LeagueCatalog.defaultEntries(permJockey?.candidate?.name, null))
+
+            val activeContract = json.optJSONObject("activeSponsorContract")?.let { obj ->
+                val cid = obj.optString("id", "")
+                if (cid.isNotBlank()) ActiveSponsorContract(cid, obj.optInt("prog", 0), obj.optInt("used", 0), obj.optInt("lvl", 1)) else null
+            }
+
+            val storyState = json.optJSONObject("storyMode")?.let { obj ->
+                val cleared = mutableSetOf<Int>()
+                obj.optJSONArray("cleared")?.let { arr -> for (i in 0 until arr.length()) cleared.add(arr.getInt(i)) }
+                val branches = mutableMapOf<Int, String>()
+                obj.optJSONObject("branches")?.let { bo -> for (k in bo.keys()) k.toIntOrNull()?.let { branches[it] = bo.optString(k) } }
+                StoryModeState(obj.optInt("unlocked", 1).coerceIn(1, 4), cleared, branches)
+            } ?: StoryModeState()
+
+            val frameMods = mutableMapOf<String, BikeFrameMod>()
+            json.optJSONObject("frameModByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    val fo = obj.optJSONObject(bikeId) ?: continue
+                    frameMods[bikeId] = BikeFrameMod(
+                        frameCut = fo.optDouble("cut", 0.0).toFloat().coerceIn(0f, 1f),
+                        swingArmStretch = fo.optDouble("arm", 0.0).toFloat().coerceIn(0f, 1f),
+                        forkAngleDeg = fo.optDouble("fork", 0.0).toFloat().coerceIn(-10f, 22f),
+                        seatOffsetY = fo.optDouble("seat", 0.0).toFloat().coerceIn(-8f, 12f),
+                        handleOffsetY = fo.optDouble("bar", 0.0).toFloat().coerceIn(-10f, 14f),
+                        isCracked = fo.optBoolean("cracked", false),
+                    )
+                }
+            }
+
+            val ecuMaps = mutableMapOf(
+                EcuMapSlot.HARIAN.key to EcuMapCurve.DEFAULT_HARIAN,
+                EcuMapSlot.DRAG.key to EcuMapCurve.DEFAULT_DRAG,
+                EcuMapSlot.FFA.key to EcuMapCurve.DEFAULT_FFA,
+            )
+            json.optJSONObject("ecuMapsBySlot")?.let { obj ->
+                for (k in obj.keys()) {
+                    val eo = obj.optJSONObject(k) ?: continue
+                    ecuMaps[k] = EcuMapCurve(
+                        eo.optInt("fl", 0), eo.optInt("fm", 0), eo.optInt("fh", 0),
+                        eo.optInt("il", 0), eo.optInt("im", 0), eo.optInt("ih", 0),
+                    )
+                }
+            }
+
+            val pmState = json.optJSONObject("partsMarket")?.let { obj ->
+                val tp = mutableMapOf<String, Int>()
+                obj.optJSONObject("today")?.let { o -> for (k in o.keys()) tp[k] = o.optInt(k, 250) }
+                val yp = mutableMapOf<String, Int>()
+                obj.optJSONObject("yesterday")?.let { o -> for (k in o.keys()) yp[k] = o.optInt(k, 250) }
+                val inv = mutableMapOf<String, Int>()
+                obj.optJSONObject("inv")?.let { o -> for (k in o.keys()) inv[k] = o.optInt(k, 0) }
+                val ro = obj.optJSONObject("rare")?.let { r ->
+                    RareUsedPartOffer(r.optString("id"), r.optString("rpId"), r.optInt("ask", 2000), r.optInt("min", 1500), r.optInt("anger", 0), r.optString("note", ""))
+                }
+                val savedDayKey = obj.optInt("day", 0)
+                val loaded = PartsMarketState(savedDayKey, tp, yp, inv, ro)
+                if (savedDayKey != todayKey || tp.isEmpty()) PartsMarketCatalog.refreshForDay(todayKey, loaded) else loaded
+            } ?: PartsMarketCatalog.refreshForDay(todayKey, null)
+
+            val weekendState = json.optJSONObject("weekendEvent")?.let { obj ->
+                WeekendEventState(obj.optInt("day", 5).coerceIn(1, 7), obj.optInt("wins", 0), obj.optString("note", ""))
+            } ?: WeekendEventState()
+
+            val teamList = mutableListOf<FullTeamMember>()
+            json.optJSONArray("fullTeamMembers")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val mo = arr.optJSONObject(i) ?: continue
+                    val role = FullTeamRole.entries.firstOrNull { it.name == mo.optString("role") } ?: FullTeamRole.JOCKEY
+                    teamList.add(FullTeamMember(mo.optString("id"), mo.optString("name"), role, mo.optString("trait"), mo.optDouble("skill", 0.7).toFloat(), mo.optInt("sal", 80), mo.optInt("morale", 80), mo.optInt("cost", 0), mo.optInt("lvl", 1), mo.optBoolean("permOrig", false)))
+                }
+            }
+            // Auto-migrate existing permanentJockey into fullTeamMembers without losing level/progress!
+            if (permJockey != null && teamList.none { it.isPermanentOriginal || it.id == permJockey.candidateId }) {
+                teamList.add(0, FullTeamMember(permJockey.candidateId, permJockey.candidate.name, FullTeamRole.JOCKEY, "Joki Utama Tim", permJockey.effectiveSkill, permJockey.candidate.winSalary, permJockey.morale, 0, permJockey.level, isPermanentOriginal = true))
+            }
+
+            val ljState = json.optJSONObject("livingJockey")?.let { obj ->
+                val ownedB = mutableListOf<String>()
+                obj.optJSONArray("ownedBikes")?.let { arr -> for (i in 0 until arr.length()) ownedB.add(arr.getString(i)) }
+                val logs = mutableListOf<String>()
+                obj.optJSONArray("logs")?.let { arr -> for (i in 0 until arr.length()) logs.add(arr.getString(i)) }
+                val req = obj.optJSONObject("req")?.let { r ->
+                    JockeyRequest(r.optString("id"), r.optString("title"), r.optString("detail"), r.optInt("cost", 300), r.optInt("morale", 10), r.optString("bikeId").takeIf { it.isNotBlank() }, r.optInt("age", 0))
+                }
+                val ts = obj.optJSONObject("tune")?.let { t ->
+                    JockeyTuningStyle(t.optString("name", "Agresif Start"), t.optInt("afr", 52), t.optInt("fr", 15), t.optInt("rr", 40), t.optLong("paint", 0xFF22C55E), t.optLong("rim", 0xFFF59E0B))
+                } ?: JockeyTuningStyle()
+                val rm = JockeyRideMode.entries.firstOrNull { it.key == obj.optString("ride", "home") } ?: JockeyRideMode.HOME
+                LivingJockeyState(obj.optInt("wallet", 350), obj.optString("assigned").takeIf { it.isNotBlank() }, ownedB, obj.optInt("goal", 1800), logs.ifEmpty { listOf("Joki siap ngegas bareng tim!") }, req, obj.optInt("refusals", 0), rm, obj.optInt("fatigue", 0), ts)
+            } ?: LivingJockeyState()
+
+            val restMap = mutableMapOf<String, Int>()
+            json.optJSONObject("restorationStageByBike")?.let { obj ->
+                for (k in obj.keys()) restMap[k] = obj.optInt(k, 5).coerceIn(0, 5)
+            }
+
+            val bcState = json.optJSONObject("basecamp")?.let { obj ->
+                BasecampState(obj.optInt("level", 1).coerceIn(1, 4), obj.optLong("wall", 0xFF1E293B), obj.optString("banner", "BALAP MALAM"), obj.optInt("trophies", 0))
+            } ?: BasecampState()
+
+            val tourState = json.optJSONObject("touring")?.let { obj ->
+                val ul = mutableSetOf("kota_awal")
+                obj.optJSONArray("unlocked")?.let { arr -> for (i in 0 until arr.length()) ul.add(arr.getString(i)) }
+                val dk = mutableSetOf<String>()
+                obj.optJSONArray("kings")?.let { arr -> for (i in 0 until arr.length()) dk.add(arr.getString(i)) }
+                TouringState(obj.optString("city", "kota_awal"), ul, dk, obj.optInt("fuel", 100).coerceIn(0, 100), null, 0f, obj.optString("msg", ""))
+            } ?: TouringState()
+
             SavedProgress(
                 coins = json.optInt("coins", 1500).coerceAtLeast(0),
                 ownedBikeIds = owned,
@@ -489,6 +674,20 @@ class GameStorage(context: Context) {
                 permanentJockey = permJockey,
                 jockeyControlModeKey = json.optString("jockeyControlModeKey", JockeyControlMode.SELF.key),
                 selectedRentalJockeyId = json.optString("selectedRentalJockeyId", "rj_tengah"),
+                ownedWorkshop = owState,
+                leagueSeason = leagueState,
+                activeSponsorContract = activeContract,
+                storyMode = storyState,
+                frameModByBike = frameMods,
+                ecuMapsBySlot = ecuMaps,
+                activeEcuMapSlotKey = json.optString("activeEcuMapSlotKey", EcuMapSlot.HARIAN.key),
+                partsMarket = pmState,
+                weekendEvent = weekendState,
+                fullTeamMembers = teamList,
+                livingJockey = ljState,
+                restorationStageByBike = restMap,
+                basecamp = bcState,
+                touring = tourState,
                 wins = json.optInt("wins", 0).coerceAtLeast(0),
                 losses = json.optInt("losses", 0).coerceAtLeast(0),
                 muted = json.optBoolean("muted", false),
@@ -496,10 +695,15 @@ class GameStorage(context: Context) {
         }.getOrDefault(freshDefault())
     }
 
-    private fun freshDefault(): SavedProgress = SavedProgress(
-        usedMarketListings = UsedMarketGenerator.generateListings(),
-        dailyMissionDayKey = DailyMissionCatalog.currentDayKey(),
-    )
+    private fun freshDefault(): SavedProgress {
+        val today = DailyMissionCatalog.currentDayKey()
+        return SavedProgress(
+            usedMarketListings = UsedMarketGenerator.generateListings(),
+            dailyMissionDayKey = today,
+            ownedWorkshop = OwnedWorkshopState(activeJobs = WorkshopCatalog.initialJobs(1)),
+            partsMarket = PartsMarketCatalog.refreshForDay(today, null),
+        )
+    }
 
     fun save(progress: SavedProgress) {
         val json = JSONObject()
@@ -665,6 +869,130 @@ class GameStorage(context: Context) {
                 put("rivals", JSONArray().apply { tour.activeRivalIds.forEach { put(it) } })
             })
         }
+
+        // Save all 15 new features
+        json.put("ownedWorkshop", JSONObject().apply {
+            val ow = progress.ownedWorkshop
+            put("level", ow.level)
+            put("stock", ow.stockParts)
+            put("done", ow.totalJobsDone)
+            put("earned", ow.totalEarnedCoins)
+            put("jockeyHelp", ow.jockeyHelping)
+            put("staff", JSONArray().apply { ow.hiredStaffIds.forEach { put(it) } })
+            put("jobs", JSONArray().apply {
+                ow.activeJobs.forEach { j ->
+                    put(JSONObject().apply {
+                        put("id", j.id); put("cust", j.customerName); put("bikeId", j.bikeId)
+                        put("type", j.jobType.name); put("pay", j.payoutCoins); put("prog", j.progress); put("note", j.note)
+                    })
+                }
+            })
+        })
+        json.put("leagueSeason", JSONObject().apply {
+            val ls = progress.leagueSeason
+            put("season", ls.seasonNumber); put("round", ls.currentRound); put("trophies", ls.trophiesWon); put("lastSum", ls.lastSummary)
+            put("entries", JSONArray().apply {
+                ls.entries.forEach { e ->
+                    put(JSONObject().apply {
+                        put("id", e.id); put("name", e.name); put("bikeId", e.bikeId)
+                        put("pts", e.points); put("isP", e.isPlayer); put("isJ", e.isJockey)
+                    })
+                }
+            })
+        })
+        progress.activeSponsorContract?.let { sc ->
+            json.put("activeSponsorContract", JSONObject().apply {
+                put("id", sc.contractId); put("prog", sc.progress); put("used", sc.racesUsed); put("lvl", sc.level)
+            })
+        }
+        json.put("storyMode", JSONObject().apply {
+            put("unlocked", progress.storyMode.unlockedChapter)
+            put("cleared", JSONArray().apply { progress.storyMode.clearedChapters.forEach { put(it) } })
+            put("branches", JSONObject().apply { progress.storyMode.chosenBranchByChapter.forEach { (k, v) -> put(k.toString(), v) } })
+        })
+        json.put("frameModByBike", JSONObject().apply {
+            progress.frameModByBike.forEach { (bikeId, f) ->
+                put(bikeId, JSONObject().apply {
+                    put("cut", f.frameCut.toDouble()); put("arm", f.swingArmStretch.toDouble())
+                    put("fork", f.forkAngleDeg.toDouble()); put("seat", f.seatOffsetY.toDouble())
+                    put("bar", f.handleOffsetY.toDouble()); put("cracked", f.isCracked)
+                })
+            }
+        })
+        json.put("ecuMapsBySlot", JSONObject().apply {
+            progress.ecuMapsBySlot.forEach { (slot, c) ->
+                put(slot, JSONObject().apply {
+                    put("fl", c.fuelLow); put("fm", c.fuelMid); put("fh", c.fuelHigh)
+                    put("il", c.ignLow); put("im", c.ignMid); put("ih", c.ignHigh)
+                })
+            }
+        })
+        json.put("activeEcuMapSlotKey", progress.activeEcuMapSlotKey)
+        json.put("partsMarket", JSONObject().apply {
+            val pm = progress.partsMarket
+            put("day", pm.dayKey)
+            put("today", JSONObject().apply { pm.todayPrices.forEach { (k, v) -> put(k, v) } })
+            put("yesterday", JSONObject().apply { pm.yesterdayPrices.forEach { (k, v) -> put(k, v) } })
+            put("inv", JSONObject().apply { pm.inventory.forEach { (k, v) -> put(k, v) } })
+            pm.rareOffer?.let { r ->
+                put("rare", JSONObject().apply {
+                    put("id", r.id); put("rpId", r.rarePartId); put("ask", r.askPrice)
+                    put("min", r.minAcceptPrice); put("anger", r.sellerAnger); put("note", r.note)
+                })
+            }
+        })
+        json.put("weekendEvent", JSONObject().apply {
+            put("day", progress.weekendEvent.inGameDay)
+            put("wins", progress.weekendEvent.eventWins)
+            put("note", progress.weekendEvent.lastRewardNote)
+        })
+        json.put("fullTeamMembers", JSONArray().apply {
+            progress.fullTeamMembers.forEach { m ->
+                put(JSONObject().apply {
+                    put("id", m.id); put("name", m.name); put("role", m.role.name); put("trait", m.trait)
+                    put("skill", m.skill.toDouble()); put("sal", m.salaryPerRace); put("morale", m.morale)
+                    put("cost", m.hireCost); put("lvl", m.level); put("permOrig", m.isPermanentOriginal)
+                })
+            }
+        })
+        json.put("livingJockey", JSONObject().apply {
+            val lj = progress.livingJockey
+            put("wallet", lj.walletCoins)
+            if (lj.assignedPlayerBikeId != null) put("assigned", lj.assignedPlayerBikeId)
+            put("ownedBikes", JSONArray().apply { lj.ownedBikeIds.forEach { put(it) } })
+            put("goal", lj.savingsGoalCoins)
+            put("logs", JSONArray().apply { lj.newsLog.take(12).forEach { put(it) } })
+            put("refusals", lj.refusalCount)
+            put("ride", lj.rideMode.key)
+            put("fatigue", lj.fatigue)
+            lj.activeRequest?.let { r ->
+                put("req", JSONObject().apply {
+                    put("id", r.id); put("title", r.title); put("detail", r.detail)
+                    put("cost", r.costCoins); put("morale", r.rewardMorale)
+                    if (r.targetBikeId != null) put("bikeId", r.targetBikeId)
+                    put("age", r.ageRaces)
+                })
+            }
+            put("tune", JSONObject().apply {
+                put("name", lj.tuningStyle.name); put("afr", lj.tuningStyle.carbAfr)
+                put("fr", lj.tuningStyle.frontSprocket); put("rr", lj.tuningStyle.rearSprocket)
+                put("paint", lj.tuningStyle.paintHex); put("rim", lj.tuningStyle.rimHex)
+            })
+        })
+        json.put("restorationStageByBike", JSONObject().apply {
+            progress.restorationStageByBike.forEach { (k, v) -> put(k, v) }
+        })
+        json.put("basecamp", JSONObject().apply {
+            put("level", progress.basecamp.level); put("wall", progress.basecamp.wallColorHex)
+            put("banner", progress.basecamp.bannerText); put("trophies", progress.basecamp.trophiesCount)
+        })
+        json.put("touring", JSONObject().apply {
+            put("city", progress.touring.currentCityId)
+            put("unlocked", JSONArray().apply { progress.touring.unlockedCityIds.forEach { put(it) } })
+            put("kings", JSONArray().apply { progress.touring.defeatedKingCityIds.forEach { put(it) } })
+            put("fuel", progress.touring.fuelPercent)
+            put("msg", progress.touring.eventMessage)
+        })
 
         prefs.edit().putString(KEY_SAVE, json.toString()).apply()
     }

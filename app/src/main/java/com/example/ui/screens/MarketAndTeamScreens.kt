@@ -67,7 +67,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.BikeCatalog
 import com.example.data.BikeCondition
 import com.example.data.DailyMissionCatalog
+import com.example.data.FullTeamMember
 import com.example.data.JockeyCatalog
+import com.example.data.JockeyRideMode
 import com.example.data.MechanicCatalog
 import com.example.data.PhotoBackground
 import com.example.data.SponsorCatalog
@@ -268,6 +270,13 @@ fun TeamAndMissionsScreen(
     onSelectJockey: (String) -> Unit,
     onSelectSponsor: (String) -> Unit,
     onClaimMission: (String) -> Unit,
+    onHireFullMember: (FullTeamMember) -> Unit = {},
+    onFireFullMember: (String) -> Unit = {},
+    onAssignBikeToJockey: (String?) -> Unit = {},
+    onGiftJockeyCoins: () -> Unit = {},
+    onRespondJockeyRequest: (String) -> Unit = {},
+    onSetJockeyRideMode: (JockeyRideMode) -> Unit = {},
+    onSuggestJockeyTune: (Int, Int) -> Unit = { _, _ -> },
     onClearNotice: () -> Unit,
 ) {
     BackHandler { onBack() }
@@ -439,6 +448,18 @@ fun TeamAndMissionsScreen(
                                 )
                             }
                         }
+                    }
+                    item {
+                        FullTeamAndLivingJockeyPanel(
+                            state = uiState,
+                            onHireMember = onHireFullMember,
+                            onFireMember = onFireFullMember,
+                            onAssignBike = onAssignBikeToJockey,
+                            onGiftJockey = onGiftJockeyCoins,
+                            onRespondRequest = onRespondJockeyRequest,
+                            onSetRideMode = onSetJockeyRideMode,
+                            onSuggestTune = onSuggestJockeyTune,
+                        )
                     }
                 }
                 2 -> LazyColumn(

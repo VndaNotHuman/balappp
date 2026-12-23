@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -133,6 +134,12 @@ fun WorkshopScreen(
     onToggleRarePart: (String, String) -> Unit,
     onTrainPermJockey: () -> Unit,
     onFirePermJockey: () -> Unit,
+    onOpenOwnedWorkshop: () -> Unit = {},
+    onOpenFrameMod: () -> Unit = {},
+    onOpenEcuMap: () -> Unit = {},
+    onOpenPartsMarket: () -> Unit = {},
+    onOpenRestoration: () -> Unit = {},
+    onOpenSponsorContracts: () -> Unit = {},
     onStartRace: () -> Unit,
     onToggleMute: () -> Unit,
     onClearNotice: () -> Unit,
@@ -158,7 +165,7 @@ fun WorkshopScreen(
     val tuning = uiState.tuningOf(bike.id)
     val custom = uiState.customOf(bike.id)
     val stats = uiState.effectiveStatsOf(bike)
-    val parts = BikeCatalog.partsFor(engBike)
+    val parts = BikeCatalog.partsFor(bike)
     val hasWetTire = uiState.progress.hasWetTire(bike.id)
     val equippedTire = uiState.progress.equippedTireOf(bike.id)
 
@@ -234,7 +241,12 @@ fun WorkshopScreen(
                                 bike = bike,
                                 colorOption = color,
                                 idlePhase = idlePhase,
-                                visualUpgrades = upgrades.visualUpgradesFor(bike, custom, teamNameSticker = ""),
+                                visualUpgrades = upgrades.visualUpgradesFor(
+                                    bike, custom, teamNameSticker = "",
+                                    sponsorStickerText = uiState.progress.activeSponsorSticker(),
+                                    frameMod = uiState.progress.frameModOf(bike.id),
+                                    restorationStage = uiState.progress.restorationStageOf(bike.id),
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(114.dp)
@@ -312,8 +324,38 @@ fun WorkshopScreen(
                     }
                 }
 
-                // RIGHT: 6-Tab Panel (Upgrade | Tuning | Swap | Dyno | BBM | Kustom)
+                // RIGHT: Quick Workshop extras + 6-Tab Panel (Upgrade | Tuning | Swap | Dyno | BBM | Kustom)
                 Column(modifier = Modifier.weight(1.42f).fillMaxHeight()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        val extras = listOf(
+                            Triple("BENGKELKU", CoinGold, onOpenOwnedWorkshop),
+                            Triple("RANGKA", SodiumAmber, onOpenFrameMod),
+                            Triple("ECU MAP", NitroCyan, onOpenEcuMap),
+                            Triple("PASAR PART", TachGreen, onOpenPartsMarket),
+                            Triple("RESTORASI", Color(0xFFFB923C), onOpenRestoration),
+                            Triple("KONTRAK", Color(0xFFA78BFA), onOpenSponsorContracts),
+                        )
+                        extras.forEach { (label, accent, action) ->
+                            Surface(
+                                color = accent.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .clickable { action() }
+                                    .height(32.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 9.dp)) {
+                                    Text(label, color = accent, fontWeight = FontWeight.Black, fontSize = 8.5.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().height(34.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),

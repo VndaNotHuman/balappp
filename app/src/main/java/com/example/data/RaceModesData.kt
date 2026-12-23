@@ -10,6 +10,11 @@ enum class RaceMode(val key: String, val label: String, val allowPoliceChase: Bo
     STORY_RIVAL("rival", "Rival Tetap", allowPoliceChase = false),
     TEAM_2V2("team_2v2", "2v2 4 Motor Bareng", allowPoliceChase = false),
     TEAM_2V2_RELAY("team_relay", "2v2 Gantian", allowPoliceChase = false),
+    LEAGUE("league", "Liga Musim", allowPoliceChase = false),
+    STORY("story", "Cerita", allowPoliceChase = false),
+    WEEKEND_EVENT("weekend", "Malam Minggu", allowPoliceChase = true),
+    CITY_DUEL("city_duel", "Tantang Jalanan", allowPoliceChase = true),
+    TOURING_KING("touring_king", "Raja Kota", allowPoliceChase = false),
 }
 
 data class TeamRaceLegSummary(

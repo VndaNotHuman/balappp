@@ -120,6 +120,7 @@ fun GarageScreen(
     onOpenWorkshop: (Int) -> Unit,
     onOpenDealer: () -> Unit,
     onOpenPhotoMode: () -> Unit,
+    onOpenBasecamp: () -> Unit = {},
     onToggleMute: () -> Unit,
     onClearNotice: () -> Unit,
 ) {
@@ -266,6 +267,9 @@ fun GarageScreen(
                             bike = pageBike,
                             custom = uiState.customOf(pageBike.id),
                             teamNameSticker = "",
+                            sponsorStickerText = uiState.progress.activeSponsorSticker(),
+                            frameMod = uiState.progress.frameModOf(pageBike.id),
+                            restorationStage = uiState.progress.restorationStageOf(pageBike.id),
                         )
                         Box(modifier = Modifier.fillMaxSize()) {
                             ShowroomBikeCanvas(
@@ -330,7 +334,7 @@ fun GarageScreen(
                             )
                             Text("•", color = TextSecondary, fontSize = 10.sp)
                             Text(
-                                text = engBike.transmission.label,
+                                text = bike.transmission.label,
                                 fontSize = 10.sp,
                                 color = TextSecondary,
                             )
@@ -535,6 +539,14 @@ fun GarageScreen(
                                     Spacer(Modifier.width(4.dp))
                                     Text("BENGKEL", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
                                 }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = onOpenBasecamp,
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("garage_basecamp_button"),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("BASECAMP TONGKRONGAN (${uiState.progress.basecamp.tier.label})", color = CoinGold, fontWeight = FontWeight.Black, fontSize = 11.sp)
                             }
                         }
                     }

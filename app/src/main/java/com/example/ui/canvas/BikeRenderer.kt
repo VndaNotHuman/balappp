@@ -213,14 +213,34 @@ fun DrawScope.drawDetailedBike(
     scale: Float,
     pose: BikePose,
 ) {
-    val g = geometryFor(bike.bodyStyle)
+    val baseG = geometryFor(bike.bodyStyle)
     val vis = pose.visualUpgrades
     val custom = vis.custom
+    val fm = vis.frameMod
+    val g = if (fm.isModified) {
+        baseG.copy(
+            rearAxleX = baseG.rearAxleX - fm.swingArmStretch * 18f,
+            frontAxleX = baseG.frontAxleX + (fm.forkAngleDeg.coerceAtLeast(0f) * 0.55f),
+            seatY = baseG.seatY + fm.seatOffsetY + fm.frameCut * 7f,
+            handleY = baseG.handleY + fm.handleOffsetY + fm.frameCut * 5f,
+            exhaustTipX = baseG.exhaustTipX - fm.swingArmStretch * 8f,
+        )
+    } else baseG
     val alphaMod = if (pose.isGhost) 0.42f else 1f
+    val restFade = if (vis.restorationStage < 5 && !pose.isGhost) {
+        (5 - vis.restorationStage) * 0.11f
+    } else 0f
     val basePrimary = when {
         pose.isGhost -> Color(0xFF00E5FF)
         custom.customPaintHex != null -> Color(custom.customPaintHex)
         else -> colorOption.primaryColor
+    }.let { c ->
+        if (restFade > 0f) Color(
+            red = c.red * (1f - restFade) + 0.42f * restFade,
+            green = c.green * (1f - restFade) + 0.25f * restFade,
+            blue = c.blue * (1f - restFade) + 0.14f * restFade,
+            alpha = c.alpha,
+        ) else c
     }
     val baseAccent = if (pose.isGhost) Color(0xFFE0F2FE) else colorOption.accentColor
     val primary = basePrimary.copy(alpha = basePrimary.alpha * alphaMod)
@@ -312,6 +332,16 @@ fun DrawScope.drawDetailedBike(
 
         // Rider behind bars/shield (with custom jockey helmet/shirt colors if hired!)
         if (pose.showRider) {
+            if (vis.showPillionPassenger && !pose.isGhost) {
+                val pHelmet = Color(vis.riderHelmetHex ?: 0xFF22C55E)
+                val pShirt = Color(vis.riderShirtHex ?: 0xFF15803D)
+                // Simple tucked pillion passenger sitting behind player
+                drawLine(Color(0xFF1E293B), Offset(g.rearAxleX + 12f, g.seatY + 2f), Offset(g.rearAxleX + 24f, g.footY), strokeWidth = 7f, cap = StrokeCap.Round)
+                drawLine(pShirt, Offset(g.rearAxleX + 8f, g.seatY - 2f), Offset(g.rearAxleX + 22f, g.seatY - 26f), strokeWidth = 10f, cap = StrokeCap.Round)
+                drawLine(pShirt, Offset(g.rearAxleX + 18f, g.seatY - 22f), Offset(g.rearAxleX + 34f, g.seatY - 18f), strokeWidth = 5f, cap = StrokeCap.Round)
+                drawCircle(pHelmet, radius = 9.5f, center = Offset(g.rearAxleX + 20f, g.seatY - 37f))
+                drawRoundRect(Color(0xFF0F172A), Offset(g.rearAxleX + 22f, g.seatY - 40f), Size(7f, 4f), CornerRadius(2f, 2f))
+            }
             drawRider(bike, g, colorOption, pose.riderLean, vis.riderHelmetHex, vis.riderShirtHex)
         }
 
@@ -396,6 +426,44 @@ fun DrawScope.drawDetailedBike(
 
         // Custom Body Decal / Striping overlay (no team text sticker stamped on bike body!)
         drawCustomDecal(g, custom.decal, accent)
+
+        // Frame crack warning line if extreme frame cracked during crash
+        if (fm.isCracked && !pose.isGhost) {
+            drawLine(Color(0xFFFF1744), Offset(-14f, g.seatY + 12f), Offset(-4f, g.seatY + 26f), strokeWidth = 2.6f, cap = StrokeCap.Round)
+            drawLine(Color(0xFFFF1744), Offset(-4f, g.seatY + 26f), Offset(-10f, g.seatY + 34f), strokeWidth = 2.0f, cap = StrokeCap.Round)
+        }
+
+        // Rust speckles for unfinished restoration junker bikes
+        if (vis.restorationStage < 5 && !pose.isGhost) {
+            val rustCount = (5 - vis.restorationStage) * 4
+            for (ri in 0 until rustCount) {
+                val rx = -38f + ((ri * 19) % 78)
+                val ry = g.seatY + 8f + ((ri * 11) % 24)
+                drawCircle(Color(0xAA78350F), radius = 3.2f + (ri % 3), center = Offset(rx, ry))
+            }
+        }
+
+        // Sponsor decal badge ONLY when a sponsor contract is active!
+        if (vis.sponsorStickerText.isNotBlank() && !pose.isGhost) {
+            drawRoundRect(
+                color = Color(0xCC0F172A),
+                topLeft = Offset(-24f, g.seatY + 10f),
+                size = Size(44f, 10f),
+                cornerRadius = CornerRadius(3f, 3f),
+            )
+            drawContext.canvas.nativeCanvas.drawText(
+                vis.sponsorStickerText.take(10),
+                -2f,
+                g.seatY + 17.5f,
+                Paint().apply {
+                    color = android.graphics.Color.parseColor("#FBBF24")
+                    textSize = 6.2f
+                    textAlign = Paint.Align.CENTER
+                    isAntiAlias = true
+                    typeface = Typeface.DEFAULT_BOLD
+                },
+            )
+        }
 
         // Front fender (minimal/absent on stripped Sleep Engine dragsters)
         if (!bike.isSleepEngine) {

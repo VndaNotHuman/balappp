@@ -14,16 +14,28 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.RacePhase
 import com.example.ui.AppScreen
 import com.example.ui.GameViewModel
+import com.example.ui.screens.BasecampScreen
 import com.example.ui.screens.CareerScreen
+import com.example.ui.screens.CityRoamScreen
 import com.example.ui.screens.DealerScreen
+import com.example.ui.screens.EcuMapScreen
+import com.example.ui.screens.FrameModScreen
 import com.example.ui.screens.GarageScreen
+import com.example.ui.screens.LeagueSeasonScreen
 import com.example.ui.screens.MainMenuScreen
+import com.example.ui.screens.OwnedWorkshopScreen
+import com.example.ui.screens.PartsMarketScreen
 import com.example.ui.screens.PhotoModeScreen
 import com.example.ui.screens.PlayHubScreen
 import com.example.ui.screens.RaceScreen
+import com.example.ui.screens.RestorationScreen
+import com.example.ui.screens.SponsorContractScreen
+import com.example.ui.screens.StoryModeScreen
 import com.example.ui.screens.TeamAndMissionsScreen
 import com.example.ui.screens.TournamentScreen
+import com.example.ui.screens.TouringHubScreen
 import com.example.ui.screens.UsedMarketScreen
+import com.example.ui.screens.WeekendEventScreen
 import com.example.ui.screens.WorkshopScreen
 import com.example.ui.theme.MyApplicationTheme
 
@@ -68,6 +80,11 @@ class MainActivity : ComponentActivity() {
                         onSelectRentalJockey = viewModel::selectRentalJockey,
                         onRecruitPermJockey = viewModel::recruitPermanentJockey,
                         onFirePermJockey = viewModel::firePermanentJockey,
+                        onOpenCityRoam = viewModel::openCityRoam,
+                        onOpenLeague = viewModel::openLeague,
+                        onOpenStory = viewModel::openStory,
+                        onOpenWeekendEvent = viewModel::openWeekendEvent,
+                        onOpenTouring = viewModel::openTouring,
                         onDismissNotice = viewModel::clearNotice,
                     )
 
@@ -97,6 +114,7 @@ class MainActivity : ComponentActivity() {
                         onOpenWorkshop = viewModel::openWorkshop,
                         onOpenDealer = viewModel::openDealer,
                         onOpenPhotoMode = viewModel::openPhotoMode,
+                        onOpenBasecamp = viewModel::openBasecamp,
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
                     )
@@ -124,6 +142,12 @@ class MainActivity : ComponentActivity() {
                         onToggleRarePart = viewModel::toggleEquipRarePart,
                         onTrainPermJockey = viewModel::trainPermanentJockey,
                         onFirePermJockey = viewModel::firePermanentJockey,
+                        onOpenOwnedWorkshop = viewModel::openOwnedWorkshop,
+                        onOpenFrameMod = viewModel::openFrameMod,
+                        onOpenEcuMap = viewModel::openEcuMap,
+                        onOpenPartsMarket = viewModel::openPartsMarket,
+                        onOpenRestoration = viewModel::openRestoration,
+                        onOpenSponsorContracts = viewModel::openSponsorContracts,
                         onStartRace = { viewModel.startNewRace(forBikeId = uiState.browsingBike.id) },
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
@@ -159,6 +183,13 @@ class MainActivity : ComponentActivity() {
                         onSelectJockey = viewModel::hireOrSelectJockey,
                         onSelectSponsor = viewModel::selectSponsor,
                         onClaimMission = viewModel::claimDailyMission,
+                        onHireFullMember = viewModel::hireFullTeamMember,
+                        onFireFullMember = viewModel::fireFullTeamMember,
+                        onAssignBikeToJockey = viewModel::assignBikeToJockey,
+                        onGiftJockeyCoins = { viewModel.giftJockeyCoins(300) },
+                        onRespondJockeyRequest = viewModel::respondJockeyRequest,
+                        onSetJockeyRideMode = viewModel::setJockeyRideMode,
+                        onSuggestJockeyTune = viewModel::suggestJockeyTune,
                         onClearNotice = viewModel::clearNotice,
                     )
 
@@ -166,6 +197,109 @@ class MainActivity : ComponentActivity() {
                         uiState = uiState,
                         onBack = viewModel::goBackToGarage,
                         onSetTeamName = viewModel::setTeamName,
+                    )
+
+                    AppScreen.CITY_ROAM -> CityRoamScreen(
+                        state = uiState,
+                        onBack = viewModel::openPlayHub,
+                        onOpenPoi = { poi ->
+                            when (poi) {
+                                com.example.data.CityPoiType.BENGKEL -> viewModel.openWorkshop(uiState.browsingBikeIndex)
+                                com.example.data.CityPoiType.DEALER -> viewModel.openDealer()
+                                com.example.data.CityPoiType.BASECAMP -> viewModel.openBasecamp()
+                                com.example.data.CityPoiType.START_STRIP -> viewModel.openPlayHub()
+                                com.example.data.CityPoiType.MINIMARKET -> viewModel.performOilAndService(uiState.selectedBike.id)
+                            }
+                        },
+                        onChallengeNpc = viewModel::startCityNpcDuel,
+                        onToggleJockeyRide = viewModel::setJockeyRideMode,
+                        onQuickBuyOil = { viewModel.performOilAndService(uiState.selectedBike.id) },
+                    )
+
+                    AppScreen.OWNED_WORKSHOP -> OwnedWorkshopScreen(
+                        state = uiState,
+                        onBack = { viewModel.openWorkshop(uiState.browsingBikeIndex) },
+                        onWorkJob = viewModel::workOnWorkshopJob,
+                        onRestock = viewModel::restockWorkshopParts,
+                        onUpgradeWorkshop = viewModel::upgradeOwnedWorkshop,
+                        onHireStaff = viewModel::hireWorkshopStaff,
+                        onToggleJockeyHelp = viewModel::toggleJockeyHelpWorkshop,
+                    )
+
+                    AppScreen.LEAGUE -> LeagueSeasonScreen(
+                        state = uiState,
+                        onBack = viewModel::openPlayHub,
+                        onStartRound = viewModel::startLeagueRoundRace,
+                    )
+
+                    AppScreen.STORY -> StoryModeScreen(
+                        state = uiState,
+                        onBack = viewModel::openPlayHub,
+                        onChooseBranch = viewModel::chooseStoryBranch,
+                        onStartChapter = viewModel::startStoryChapterRace,
+                    )
+
+                    AppScreen.WEEKEND_EVENT -> WeekendEventScreen(
+                        state = uiState,
+                        onBack = viewModel::openPlayHub,
+                        onStartEvent = viewModel::startWeekendEventRace,
+                        onSkipToSaturday = viewModel::advanceToWeekendDay,
+                    )
+
+                    AppScreen.BASECAMP -> BasecampScreen(
+                        state = uiState,
+                        onBack = viewModel::openGarage,
+                        onUpgrade = viewModel::upgradeBasecamp,
+                        onCustomize = viewModel::customizeBasecamp,
+                        onOpenCityRoam = viewModel::openCityRoam,
+                        onOpenTeam = viewModel::openTeam,
+                    )
+
+                    AppScreen.TOURING -> TouringHubScreen(
+                        state = uiState,
+                        onBack = viewModel::openPlayHub,
+                        onTravelCity = viewModel::travelToCity,
+                        onReturnHome = viewModel::returnToHomeCity,
+                        onRefuel = viewModel::refuelTouring,
+                        onChallengeKing = viewModel::challengeCurrentCityKing,
+                        onToggleJockeyRide = viewModel::setJockeyRideMode,
+                    )
+
+                    AppScreen.PARTS_MARKET -> PartsMarketScreen(
+                        state = uiState,
+                        onBack = { viewModel.openWorkshop(uiState.browsingBikeIndex) },
+                        onBuy = viewModel::buyMarketPart,
+                        onSell = viewModel::sellMarketPart,
+                        onHaggle = viewModel::haggleRareOffer,
+                    )
+
+                    AppScreen.SPONSOR -> SponsorContractScreen(
+                        state = uiState,
+                        onBack = { viewModel.openWorkshop(uiState.browsingBikeIndex) },
+                        onAccept = viewModel::acceptSponsorContract,
+                        onDrop = viewModel::dropSponsorContract,
+                    )
+
+                    AppScreen.FRAME_MOD -> FrameModScreen(
+                        state = uiState,
+                        onBack = { viewModel.openWorkshop(uiState.browsingBikeIndex) },
+                        onApply = viewModel::saveFrameMod,
+                        onReset = viewModel::resetFrameMod,
+                        onRepairCrack = viewModel::repairCrackedFrame,
+                    )
+
+                    AppScreen.ECU_MAP -> EcuMapScreen(
+                        state = uiState,
+                        onBack = { viewModel.openWorkshop(uiState.browsingBikeIndex) },
+                        onSelectSlot = viewModel::selectEcuSlot,
+                        onSaveCurve = viewModel::saveEcuCurve,
+                    )
+
+                    AppScreen.RESTORATION -> RestorationScreen(
+                        state = uiState,
+                        onBack = { viewModel.openWorkshop(uiState.browsingBikeIndex) },
+                        onBuyJunker = viewModel::buyJunkerBike,
+                        onAdvanceStage = viewModel::advanceRestoration,
                     )
 
                     AppScreen.RACE -> RaceScreen(

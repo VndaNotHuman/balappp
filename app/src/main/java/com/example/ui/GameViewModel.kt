@@ -45,6 +45,7 @@ import com.example.data.UpgradePart
 import com.example.data.UsedBikeListing
 import com.example.data.UsedMarketGenerator
 import com.example.data.WeatherSelection
+import com.example.data.*
 import com.example.game.RaceEngine
 import com.example.game.RaceResult
 import com.example.game.RaceSnapshot
@@ -68,6 +69,18 @@ enum class AppScreen {
     TEAM,
     PHOTO,
     RACE,
+    CITY_ROAM,
+    OWNED_WORKSHOP,
+    LEAGUE,
+    STORY,
+    WEEKEND_EVENT,
+    BASECAMP,
+    TOURING,
+    PARTS_MARKET,
+    SPONSOR,
+    FRAME_MOD,
+    ECU_MAP,
+    RESTORATION,
 }
 
 data class MainUiState(
@@ -119,6 +132,9 @@ data class MainUiState(
             JockeyControlMode.PERMANENT -> progress.permanentJockey?.weightKg
             JockeyControlMode.SELF -> null
         }
+        val frameMod = progress.frameModOf(bike.id)
+        val ecuEval = EcuMapEvaluator.evaluate(progress.ecuCurveOf(), upgradesOf(bike.id).engineSpecTier, progress.equippedFuelOf(bike.id))
+        val hasPillion = progress.livingJockey.rideMode == JockeyRideMode.PILLION
         return BikeCatalog.computeStats(
             bike = bike,
             upgrades = upgradesOf(bike.id),
@@ -133,6 +149,9 @@ data class MainUiState(
             rareParts = rareDefs,
             jockeyWeightOverrideKg = jWeight,
             tireWidthStyle = custom.tireWidthStyle,
+            frameMod = frameMod,
+            ecuEval = ecuEval,
+            hasPillionPassenger = hasPillion,
         )
     }
 
@@ -256,6 +275,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             teamMatchState = teamMatchState,
             teammateName = teamMatchState?.teammateName ?: "Rekan Tim",
             teammateBikeId = teamMatchState?.teammateBikeId,
+            frameMod = state.progress.frameModOf(bike.id),
+            ecuEval = EcuMapEvaluator.evaluate(state.progress.ecuCurveOf(), state.upgradesOf(bike.id).engineSpecTier, state.progress.equippedFuelOf(bike.id)),
+            sponsorStickerText = state.progress.activeSponsorSticker(),
+            restorationStage = state.progress.restorationStageOf(bike.id),
+            hasPillionPassenger = state.progress.livingJockey.rideMode == JockeyRideMode.PILLION && mode == RaceMode.CITY_DUEL,
         )
     }
 
@@ -890,6 +914,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (bikeId !in state.progress.ownedBikeIds) return
+        if (state.progress.isBikeLockedByJockey(bikeId)) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Motor ini lagi dipakai / milik joki permanen! Lepas dulu di menu JOKI.") }
+            return
+        }
         val bike = BikeCatalog.byId(bikeId)
         val sellPrice = BikeCondition.sellValueFor(bike, state.upgradesOf(bikeId), state.progress.conditionOf(bikeId))
         val remainingOwned = state.progress.ownedBikeIds - bikeId
@@ -1150,12 +1179,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val pool = RivalCatalog.profiles.shuffled()
-        val mate = pool.getOrElse(0) { RivalCatalog.profiles.first() }
+        val permJ = state.progress.permanentJockey
+        val mateName = permJ?.candidate?.name ?: pool.getOrElse(0) { RivalCatalog.profiles.first() }.name
+        val mateBikeId = if (permJ != null) {
+            state.progress.livingJockey.bestBikeId(pool.getOrElse(0) { RivalCatalog.profiles.first() }.bikeId) ?: "beat_karbu"
+        } else pool.getOrElse(0) { RivalCatalog.profiles.first() }.bikeId
         val e1 = pool.getOrElse(1) { RivalCatalog.profiles.last() }
         val e2 = pool.getOrElse(2) { RivalCatalog.profiles.first() }
         val match = TeamMatchState(
-            teammateName = mate.name,
-            teammateBikeId = mate.bikeId,
+            teammateName = mateName,
+            teammateBikeId = mateBikeId,
             enemy1Name = e1.name,
             enemy1BikeId = e1.bikeId,
             enemy2Name = e2.name,
@@ -1462,6 +1495,162 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // Rotate Used Market listings after every race!
             val newListings = UsedMarketGenerator.generateListings(6)
 
+            // ── Post-race hooks for 15 new features ──
+            var nextSponsor = state.progress.activeSponsorContract
+            if (nextSponsor != null && !result.raidCaught) {
+                val def = nextSponsor.def
+                val goalHit = when (def.goalType) {
+                    ContractGoalType.WINS -> if (result.won) 1 else 0
+                    ContractGoalType.WHEELIES -> if (!result.falseStart && !result.flippedCrash && result.maxSpeedKmh > 60f) 1 else 0
+                    ContractGoalType.TOURNAMENT -> if (result.won && result.mode == RaceMode.TOURNAMENT && result.tournamentRoundIndex == 3) 1 else 0
+                }
+                if (result.won) {
+                    coins += nextSponsor.effectiveWinBonus
+                }
+                val newProg = nextSponsor.progress + goalHit
+                val newUsed = nextSponsor.racesUsed + 1
+                nextSponsor = when {
+                    newProg >= def.targetCount -> {
+                        coins += nextSponsor.effectiveCompletionBonus
+                        notice = "Kontrak ${def.brandName} BERHASIL! +${formatCoins(nextSponsor.effectiveCompletionBonus)} & naik level!"
+                        nextSponsor.copy(progress = 0, racesUsed = 0, level = nextSponsor.level + 1)
+                    }
+                    newUsed >= def.raceLimit -> {
+                        notice = "Kontrak ${def.brandName} berakhir (target belum tercapai)."
+                        null
+                    }
+                    else -> nextSponsor.copy(progress = newProg, racesUsed = newUsed)
+                }
+            }
+
+            // Advance in-game day (for Weekend Event Malam Minggu!)
+            var nextWeekend = state.progress.weekendEvent
+            val nextDay = if (nextWeekend.inGameDay >= 7) 1 else nextWeekend.inGameDay + 1
+            if (result.mode == RaceMode.WEEKEND_EVENT && result.won && !result.raidCaught) {
+                coins += 950
+                nextWeekend = nextWeekend.copy(inGameDay = nextDay, eventWins = nextWeekend.eventWins + 1, lastRewardNote = "Menang Event Malam Minggu +950 Koin!")
+                notice = "Malam Minggu GASPOL! Bonus +950 Koin!"
+            } else {
+                nextWeekend = nextWeekend.copy(inGameDay = nextDay)
+            }
+
+            // Frame crack risk on extreme frame mods when crashing/flipping
+            var nextFrameMods = state.progress.frameModByBike
+            val curFm = state.progress.frameModOf(racedBike.id)
+            if (result.flippedCrash && curFm.frameCut > 0.25f && !curFm.isCracked && Random.nextFloat() < (0.35f * curFm.crackRiskMult)) {
+                nextFrameMods = nextFrameMods + (racedBike.id to curFm.copy(isCracked = true))
+                notice = "RANGKA RETAK karena modif ekstrem & crash! Perbaiki di Bengkel."
+            }
+
+            // League Season progression
+            var nextLeague = state.progress.leagueSeason
+            var nextBasecamp = state.progress.basecamp
+            if (result.mode == RaceMode.LEAGUE && !nextLeague.isSeasonFinished && !result.raidCaught) {
+                val pPos = if (result.won) 1 else Random.nextInt(2, 5)
+                val roundDef = LeagueCatalog.rounds.getOrNull(nextLeague.currentRound - 1)
+                if (roundDef != null && result.won) coins += roundDef.rewardCoins
+                val updatedEntries = nextLeague.entries.map { e ->
+                    val add = when {
+                        e.isPlayer -> LeagueCatalog.pointsForPos(pPos)
+                        e.isJockey -> LeagueCatalog.pointsForPos(Random.nextInt(1, 5))
+                        else -> LeagueCatalog.pointsForPos(Random.nextInt(2, 8))
+                    }
+                    e.copy(points = e.points + add)
+                }
+                val newRound = nextLeague.currentRound + 1
+                var trophies = nextLeague.trophiesWon
+                var sumMsg = "Ronde ${nextLeague.currentRound}: Posisi #$pPos (+${LeagueCatalog.pointsForPos(pPos)} poin)"
+                if (newRound > 10) {
+                    val champ = updatedEntries.maxByOrNull { it.points }
+                    if (champ?.isPlayer == true) {
+                        trophies += 1
+                        coins += 4500
+                        nextBasecamp = nextBasecamp.copy(trophiesCount = nextBasecamp.trophiesCount + 1)
+                        sumMsg = "JUARA LIGA MUSIM ${nextLeague.seasonNumber}! +4.500 Koin & Trofi!"
+                        notice = sumMsg
+                    } else {
+                        sumMsg = "Musim ${nextLeague.seasonNumber} selesai! Juara: ${champ?.name ?: "Rival"}"
+                    }
+                }
+                nextLeague = nextLeague.copy(currentRound = newRound, entries = updatedEntries, trophiesWon = trophies, lastSummary = sumMsg)
+            }
+
+            // Story Mode chapter clear
+            var nextStory = state.progress.storyMode
+            if (result.mode == RaceMode.STORY && result.won && !result.raidCaught) {
+                val chNum = pendingStoryChapter
+                if (chNum != null) {
+                    val ch = StoryCatalog.chapters.firstOrNull { it.number == chNum }
+                    if (ch != null) {
+                        coins += ch.rewardCoins
+                        nextStory = nextStory.copy(
+                            unlockedChapter = maxOf(nextStory.unlockedChapter, (chNum + 1).coerceAtMost(4)),
+                            clearedChapters = nextStory.clearedChapters + chNum,
+                        )
+                        notice = "${ch.title} SELESAI! +${formatCoins(ch.rewardCoins)} Koin!"
+                    }
+                    pendingStoryChapter = null
+                }
+            }
+
+            // Touring Street King unlock next city
+            var nextTouring = state.progress.touring
+            if (result.mode == RaceMode.TOURING_KING && result.won && !result.raidCaught) {
+                val city = nextTouring.currentCity
+                coins += city.kingRewardCoins
+                val nextCity = CityCatalog.nextCityAfter(city.id)
+                val unlockedSet = nextTouring.unlockedCityIds + listOfNotNull(nextCity?.id)
+                nextTouring = nextTouring.copy(
+                    unlockedCityIds = unlockedSet,
+                    defeatedKingCityIds = nextTouring.defeatedKingCityIds + city.id,
+                    eventMessage = if (nextCity != null) "Raja ${city.name} kalah! ${nextCity.name} TERBUKA!" else "Semua Raja Kota telah ditaklukkan!",
+                )
+                notice = nextTouring.eventMessage
+            }
+
+            // Living Jockey solo news simulation + wallet + occasional requests
+            var nextLj = state.progress.livingJockey
+            if (nextPermJockey != null) {
+                val soloWin = Random.nextFloat() < nextPermJockey.effectiveSkill
+                val delta = if (soloWin) Random.nextInt(120, 320) else -Random.nextInt(40, 120)
+                val newWallet = (nextLj.walletCoins + delta).coerceAtLeast(0)
+                val shareBack = if (soloWin && Random.nextFloat() < 0.35f) 90 else 0
+                if (shareBack > 0) coins += shareBack
+                val logLine = if (soloWin) {
+                    "${nextPermJockey.candidate.name} menang balap sampingan (+${delta})" + (if (shareBack > 0) " • bagi +$shareBack ke kamu!" else "")
+                } else {
+                    "${nextPermJockey.candidate.name} kalah tipis di trek kampung (${delta})."
+                }
+                var ownedJ = nextLj.ownedBikeIds
+                var walletAfterBuy = newWallet
+                var extraLog: String? = null
+                if (walletAfterBuy >= nextLj.savingsGoalCoins && ownedJ.size < 2) {
+                    val boughtId = if ("mio_j" !in ownedJ) "mio_j" else "vario_old"
+                    walletAfterBuy -= nextLj.savingsGoalCoins
+                    ownedJ = ownedJ + boughtId
+                    extraLog = "${nextPermJockey.candidate.name} nabung & beli ${BikeCatalog.byId(boughtId).shortName} sendiri!"
+                }
+                var nextReq = nextLj.activeRequest
+                if (nextReq == null && Random.nextFloat() < 0.4f) {
+                    nextReq = LivingJockeySim.generateRequest(nextPermJockey.level, ownedJ)
+                } else if (nextReq != null) {
+                    nextReq = nextReq.copy(ageRaces = nextReq.ageRaces + 1)
+                }
+                val newLogs = (listOfNotNull(extraLog, logLine) + nextLj.newsLog).take(12)
+                nextLj = nextLj.copy(walletCoins = walletAfterBuy, ownedBikeIds = ownedJ, newsLog = newLogs, activeRequest = nextReq, fatigue = (nextLj.fatigue + 6).coerceAtMost(100))
+            }
+
+            // Deduct team salaries gently when racing
+            val totalSalary = state.progress.fullTeamMembers.sumOf { it.salaryPerRace }
+            var nextTeam = state.progress.fullTeamMembers
+            if (totalSalary > 0 && !result.raidCaught) {
+                if (coins >= totalSalary) {
+                    coins -= totalSalary
+                } else {
+                    nextTeam = nextTeam.map { it.copy(morale = (it.morale - 12).coerceAtLeast(10)) }.filter { it.isPermanentOriginal || it.morale > 18 }
+                }
+            }
+
             var updated = state.progress.copy(
                 coins = coins,
                 ownedBikeIds = owned,
@@ -1481,6 +1670,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 dailyMissionDayKey = today,
                 dailyMissionProgress = prevProg,
                 dailyMissionClaimedIds = prevClaimed,
+                activeSponsorContract = nextSponsor,
+                weekendEvent = nextWeekend,
+                frameModByBike = nextFrameMods,
+                leagueSeason = nextLeague,
+                storyMode = nextStory,
+                touring = nextTouring,
+                livingJockey = nextLj,
+                fullTeamMembers = nextTeam,
+                basecamp = nextBasecamp,
                 wins = state.progress.wins + if (result.won && !result.raidCaught) 1 else 0,
                 losses = state.progress.losses + if (!result.won && !result.raidCaught) 1 else 0,
             )
@@ -1490,6 +1688,543 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             storage.save(updated)
             state.copy(progress = updated, noticeMessage = notice)
         }
+    }
+
+    private var pendingStoryChapter: Int? = null
+
+    // ── Navigation helpers for new screens ──
+    fun openCityRoam() { _uiState.update { it.copy(screen = AppScreen.CITY_ROAM, noticeMessage = null) } }
+    fun openOwnedWorkshop() { _uiState.update { it.copy(screen = AppScreen.OWNED_WORKSHOP, noticeMessage = null) } }
+    fun openLeague() { _uiState.update { it.copy(screen = AppScreen.LEAGUE, noticeMessage = null) } }
+    fun openStory() { _uiState.update { it.copy(screen = AppScreen.STORY, noticeMessage = null) } }
+    fun openWeekendEvent() { _uiState.update { it.copy(screen = AppScreen.WEEKEND_EVENT, noticeMessage = null) } }
+    fun openBasecamp() { _uiState.update { it.copy(screen = AppScreen.BASECAMP, noticeMessage = null) } }
+    fun openTouring() { _uiState.update { it.copy(screen = AppScreen.TOURING, noticeMessage = null) } }
+    fun openPartsMarket() { _uiState.update { it.copy(screen = AppScreen.PARTS_MARKET, noticeMessage = null) } }
+    fun openSponsorContracts() { _uiState.update { it.copy(screen = AppScreen.SPONSOR, noticeMessage = null) } }
+    fun openFrameMod() { _uiState.update { it.copy(screen = AppScreen.FRAME_MOD, noticeMessage = null) } }
+    fun openEcuMap() { _uiState.update { it.copy(screen = AppScreen.ECU_MAP, noticeMessage = null) } }
+    fun openRestoration() { _uiState.update { it.copy(screen = AppScreen.RESTORATION, noticeMessage = null) } }
+
+    // ── Owned Workshop actions ──
+    fun workOnWorkshopJob(jobId: String) {
+        _uiState.update { state ->
+            val ow = state.progress.ownedWorkshop
+            val job = ow.activeJobs.firstOrNull { it.id == jobId } ?: return@update state
+            if (ow.stockParts < job.jobType.stockUsed && job.progress == 0) {
+                soundEngine.playFalseStart()
+                return@update state.copy(noticeMessage = "Stok part habis! Kulakan dulu pakai koin.")
+            }
+            val speed = 1 + ow.hiredStaffIds.sumOf { sid -> WorkshopCatalog.staffPool.firstOrNull { it.id == sid }?.speedBonus ?: 0 } + (if (ow.jockeyHelping) 1 else 0)
+            val stockDeduction = if (job.progress == 0) job.jobType.stockUsed else 0
+            val nextProg = (job.progress + speed).coerceAtMost(job.jobType.workSteps)
+            var coins = state.progress.coins
+            var doneCount = ow.totalJobsDone
+            var earned = ow.totalEarnedCoins
+            val msg: String
+            val nextJobs = if (nextProg >= job.jobType.workSteps) {
+                coins += job.payoutCoins; doneCount += 1; earned += job.payoutCoins
+                soundEngine.playCoin()
+                msg = "Selesai garap ${job.customerName}! +${formatCoins(job.payoutCoins)} Koin"
+                ow.activeJobs.filterNot { it.id == jobId } + WorkshopCatalog.generateJob(ow.level, doneCount)
+            } else {
+                soundEngine.playUpgrade()
+                msg = "Progress ${job.jobType.label}: $nextProg/${job.jobType.workSteps}"
+                ow.activeJobs.map { if (it.id == jobId) it.copy(progress = nextProg) else it }
+            }
+            val nextOw = ow.copy(stockParts = (ow.stockParts - stockDeduction).coerceAtLeast(0), activeJobs = nextJobs, totalJobsDone = doneCount, totalEarnedCoins = earned)
+            val updated = state.progress.copy(coins = coins, ownedWorkshop = nextOw)
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = msg)
+        }
+    }
+
+    fun restockWorkshopParts() {
+        _uiState.update { state ->
+            val ow = state.progress.ownedWorkshop
+            if (state.progress.coins < ow.restockCost) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang untuk kulakan part!")
+            }
+            soundEngine.playUpgrade()
+            val updated = state.progress.copy(coins = state.progress.coins - ow.restockCost, ownedWorkshop = ow.copy(stockParts = ow.stockParts + 10))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Kulakan +10 stok part berhasil!")
+        }
+    }
+
+    fun upgradeOwnedWorkshop() {
+        _uiState.update { state ->
+            val ow = state.progress.ownedWorkshop
+            if (ow.level >= 5) return@update state
+            if (state.progress.coins < ow.upgradeCost) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang untuk upgrade bengkel!")
+            }
+            soundEngine.playUpgrade()
+            val newLvl = ow.level + 1
+            val extraJob = WorkshopCatalog.generateJob(newLvl, ow.activeJobs.size)
+            val updated = state.progress.copy(coins = state.progress.coins - ow.upgradeCost, ownedWorkshop = ow.copy(level = newLvl, activeJobs = ow.activeJobs + extraJob))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Bengkel naik ke Lv.$newLvl! Pelanggan makin rame & bayaran naik!")
+        }
+    }
+
+    fun hireWorkshopStaff(staffId: String) {
+        _uiState.update { state ->
+            val staff = WorkshopCatalog.staffPool.firstOrNull { it.id == staffId } ?: return@update state
+            val ow = state.progress.ownedWorkshop
+            if (staffId in ow.hiredStaffIds) return@update state
+            if (state.progress.coins < staff.hireCost) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat rekrut ${staff.name}!")
+            }
+            soundEngine.playUpgrade()
+            val updated = state.progress.copy(coins = state.progress.coins - staff.hireCost, ownedWorkshop = ow.copy(hiredStaffIds = ow.hiredStaffIds + staffId))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "${staff.name} resmi jadi mekanik bengkel!")
+        }
+    }
+
+    fun toggleJockeyHelpWorkshop() {
+        _uiState.update { state ->
+            if (state.progress.permanentJockey == null) return@update state.copy(noticeMessage = "Rekrut joki permanen dulu di menu JOKI!")
+            val ow = state.progress.ownedWorkshop
+            val updated = state.progress.copy(ownedWorkshop = ow.copy(jockeyHelping = !ow.jockeyHelping))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = if (!ow.jockeyHelping) "Joki bantu kerja di bengkel (+1 cepat)!" else "Joki balik istirahat.")
+        }
+    }
+
+    // ── League Season actions ──
+    fun startLeagueRoundRace() {
+        val state = _uiState.value
+        val ls = state.progress.leagueSeason
+        if (ls.isSeasonFinished) {
+            val nextEntries = LeagueCatalog.defaultEntries(state.progress.permanentJockey?.candidate?.name, state.progress.livingJockey.bestBikeId("beat_karbu"))
+            val updated = state.progress.copy(leagueSeason = ls.copy(seasonNumber = ls.seasonNumber + 1, currentRound = 1, entries = nextEntries, lastSummary = "Musim baru dimulai!"))
+            storage.save(updated)
+            _uiState.update { it.copy(progress = updated, noticeMessage = "Musim ${ls.seasonNumber + 1} dimulai!") }
+            return
+        }
+        val roundDef = LeagueCatalog.rounds.getOrElse(ls.currentRound - 1) { LeagueCatalog.rounds.first() }
+        val targetId = state.browsingBike.id.takeIf { state.isOwned(it) } ?: state.progress.selectedBikeId
+        _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = null) }
+        _raceSnapshot.value = buildSnapshot(mode = RaceMode.LEAGUE, bikeId = targetId, distance = roundDef.distance)
+    }
+
+    // ── Sponsor Contract actions ──
+    fun acceptSponsorContract(contractId: String) {
+        _uiState.update { state ->
+            val def = SponsorContractCatalog.byId(contractId)
+            val updated = state.progress.copy(activeSponsorContract = ActiveSponsorContract(contractId = def.id, progress = 0, racesUsed = 0, level = 1))
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "Kontrak ${def.brandName} aktif! Stiker terpasang di motor.")
+        }
+    }
+
+    fun dropSponsorContract() {
+        _uiState.update { state ->
+            val updated = state.progress.copy(activeSponsorContract = null)
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Kontrak sponsor dihentikan.")
+        }
+    }
+
+    // ── Story Mode actions ──
+    fun chooseStoryBranch(chapterNum: Int, choice: StoryChoice) {
+        _uiState.update { state ->
+            if (state.progress.storyMode.chosenBranchByChapter.containsKey(chapterNum)) return@update state
+            val nextPj = state.progress.permanentJockey?.let { it.copy(morale = (it.morale + choice.moraleDelta).coerceIn(0, 100)) }
+            val updated = state.progress.copy(
+                coins = state.progress.coins + choice.bonusCoins,
+                permanentJockey = nextPj,
+                storyMode = state.progress.storyMode.copy(chosenBranchByChapter = state.progress.storyMode.chosenBranchByChapter + (chapterNum to choice.id)),
+            )
+            storage.save(updated)
+            soundEngine.playCoin()
+            state.copy(progress = updated, noticeMessage = "${choice.replyDialog} (+${formatCoins(choice.bonusCoins)} Koin)")
+        }
+    }
+
+    fun startStoryChapterRace(chapter: StoryChapterDef) {
+        val state = _uiState.value
+        pendingStoryChapter = chapter.number
+        val targetId = state.browsingBike.id.takeIf { state.isOwned(it) } ?: state.progress.selectedBikeId
+        _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = null) }
+        _raceSnapshot.value = buildSnapshot(mode = RaceMode.STORY, bikeId = targetId, distance = chapter.distance)
+    }
+
+    // ── Frame Mod actions ──
+    fun saveFrameMod(bikeId: String, mod: BikeFrameMod) {
+        _uiState.update { state ->
+            if (state.progress.coins < BikeFrameMod.APPLY_COST) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat modif rangka (${formatCoins(BikeFrameMod.APPLY_COST)})!")
+            }
+            val updated = state.progress.copy(coins = state.progress.coins - BikeFrameMod.APPLY_COST, frameModByBike = state.progress.frameModByBike + (bikeId to mod.copy(isCracked = state.progress.frameModOf(bikeId).isCracked)))
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "Modif rangka diterapkan & langsung kelihatan di motor!")
+        }
+    }
+
+    fun resetFrameMod(bikeId: String) {
+        _uiState.update { state ->
+            val updated = state.progress.copy(frameModByBike = state.progress.frameModByBike + (bikeId to BikeFrameMod.STOCK))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Rangka balik ke standar.")
+        }
+    }
+
+    fun repairCrackedFrame(bikeId: String) {
+        _uiState.update { state ->
+            val fm = state.progress.frameModOf(bikeId)
+            if (!fm.isCracked) return@update state
+            if (state.progress.coins < fm.repairCost) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat las rangka!")
+            }
+            val updated = state.progress.copy(coins = state.progress.coins - fm.repairCost, frameModByBike = state.progress.frameModByBike + (bikeId to fm.copy(isCracked = false)))
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "Rangka selesai dilas & kuat lagi!")
+        }
+    }
+
+    // ── ECU Mapping actions ──
+    fun selectEcuSlot(slot: EcuMapSlot) {
+        _uiState.update { state ->
+            val updated = state.progress.copy(activeEcuMapSlotKey = slot.key)
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Map ECU aktif: ${slot.label}")
+        }
+    }
+
+    fun saveEcuCurve(slot: EcuMapSlot, curve: EcuMapCurve) {
+        _uiState.update { state ->
+            val updated = state.progress.copy(ecuMapsBySlot = state.progress.ecuMapsBySlot + (slot.key to curve), activeEcuMapSlotKey = slot.key)
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "Map ${slot.label} disimpan!")
+        }
+    }
+
+    // ── Parts Market actions ──
+    fun buyMarketPart(partId: String) {
+        _uiState.update { state ->
+            val pm = state.progress.partsMarket
+            val price = ((pm.todayPrices[partId] ?: 300) * state.progress.touring.currentCity.priceMult).roundToInt()
+            if (state.progress.coins < price) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat beli part!")
+            }
+            val newInv = pm.inventory + (partId to ((pm.inventory[partId] ?: 0) + 1))
+            val updated = state.progress.copy(coins = state.progress.coins - price, partsMarket = pm.copy(inventory = newInv))
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "Part terbeli (${formatCoins(price)})!")
+        }
+    }
+
+    fun sellMarketPart(partId: String) {
+        _uiState.update { state ->
+            val pm = state.progress.partsMarket
+            val ownedQty = pm.inventory[partId] ?: 0
+            if (ownedQty <= 0) return@update state
+            val price = ((pm.todayPrices[partId] ?: 300) * state.progress.touring.currentCity.priceMult * 0.94f).roundToInt()
+            val newInv = pm.inventory + (partId to (ownedQty - 1))
+            val updated = state.progress.copy(coins = state.progress.coins + price, partsMarket = pm.copy(inventory = newInv))
+            storage.save(updated)
+            soundEngine.playCoin()
+            state.copy(progress = updated, noticeMessage = "Part terjual +${formatCoins(price)} Koin!")
+        }
+    }
+
+    fun haggleRareOffer(offerPrice: Int) {
+        _uiState.update { state ->
+            val pm = state.progress.partsMarket
+            val offer = pm.rareOffer ?: return@update state
+            if (offer.sellerAnger >= 3) return@update state.copy(noticeMessage = "Penjual udah ngambek, besok lagi ya!")
+            if (offerPrice >= offer.minAcceptPrice) {
+                if (state.progress.coins < offerPrice) {
+                    soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat bayar hasil tawar!")
+                }
+                val rp = RarePartCatalog.byId(offer.rarePartId)
+                val updated = state.progress.copy(
+                    coins = state.progress.coins - offerPrice,
+                    unlockedRarePartIds = state.progress.unlockedRarePartIds + offer.rarePartId,
+                    partsMarket = pm.copy(rareOffer = null),
+                )
+                storage.save(updated)
+                soundEngine.playCoin()
+                state.copy(progress = updated, noticeMessage = "DEAL! Dapat ${rp?.name ?: "Part Langka"} seharga ${formatCoins(offerPrice)}!")
+            } else {
+                val nextAnger = offer.sellerAnger + 1
+                val updated = state.progress.copy(partsMarket = pm.copy(rareOffer = offer.copy(sellerAnger = nextAnger)))
+                storage.save(updated)
+                soundEngine.playFalseStart()
+                state.copy(progress = updated, noticeMessage = if (nextAnger >= 3) "Terlalu murah! Penjual marah & batal jual." else "Kurang bos, naikkan lagi! (Emosi penjual $nextAnger/3)")
+            }
+        }
+    }
+
+    // ── Weekend Event actions ──
+    fun startWeekendEventRace() {
+        val state = _uiState.value
+        val targetId = state.browsingBike.id.takeIf { state.isOwned(it) } ?: state.progress.selectedBikeId
+        _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = null) }
+        _raceSnapshot.value = buildSnapshot(mode = RaceMode.WEEKEND_EVENT, bikeId = targetId, distance = state.selectedDistance)
+    }
+
+    fun advanceToWeekendDay() {
+        _uiState.update { state ->
+            val updated = state.progress.copy(weekendEvent = state.progress.weekendEvent.copy(inGameDay = 6))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Sekarang sudah Malam Minggu! Event aktif!")
+        }
+    }
+
+    // ── City Roam duel ──
+    fun startCityNpcDuel(npc: CityNpcRider) {
+        val state = _uiState.value
+        val targetId = state.browsingBike.id.takeIf { state.isOwned(it) } ?: state.progress.selectedBikeId
+        _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = null) }
+        _raceSnapshot.value = buildSnapshot(mode = RaceMode.CITY_DUEL, bikeId = targetId, distance = RaceDistance.M201, betCoins = npc.betCoins)
+    }
+
+    // ── Full Team & Living Jockey actions ──
+    fun hireFullTeamMember(member: FullTeamMember) {
+        _uiState.update { state ->
+            val list = state.progress.fullTeamMembers
+            if (list.any { it.id == member.id }) return@update state
+            val countRole = list.count { it.role == member.role }
+            val limit = if (member.role == FullTeamRole.JOCKEY) 3 else 1
+            if (countRole >= limit) {
+                return@update state.copy(noticeMessage = "Slot ${member.role.label} sudah penuh (max $limit)!")
+            }
+            if (state.progress.coins < member.hireCost) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat rekrut ${member.name}!")
+            }
+            soundEngine.playUpgrade()
+            val updated = state.progress.copy(coins = state.progress.coins - member.hireCost, fullTeamMembers = list + member)
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "${member.name} bergabung ke tim!")
+        }
+    }
+
+    fun fireFullTeamMember(memberId: String) {
+        _uiState.update { state ->
+            val next = state.progress.fullTeamMembers.filterNot { it.id == memberId && !it.isPermanentOriginal }
+            val updated = state.progress.copy(fullTeamMembers = next)
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Anggota tim dilepas.")
+        }
+    }
+
+    fun assignBikeToJockey(bikeId: String?) {
+        _uiState.update { state ->
+            val updated = state.progress.copy(livingJockey = state.progress.livingJockey.copy(assignedPlayerBikeId = bikeId))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = if (bikeId != null) "${BikeCatalog.byId(bikeId).shortName} diserahkan ke joki permanen!" else "Motor dikembalikan ke garasi pemain.")
+        }
+    }
+
+    fun giftJockeyCoins(amount: Int = 300) {
+        _uiState.update { state ->
+            if (state.progress.coins < amount) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat kasih bonus joki!")
+            }
+            val lj = state.progress.livingJockey
+            val pj = state.progress.permanentJockey?.let { it.copy(morale = (it.morale + 10).coerceAtMost(100)) }
+            val updated = state.progress.copy(
+                coins = state.progress.coins - amount,
+                permanentJockey = pj,
+                livingJockey = lj.copy(walletCoins = lj.walletCoins + amount, newsLog = (listOf("Kamu kasih bonus +${formatCoins(amount)} ke joki!") + lj.newsLog).take(12)),
+            )
+            storage.save(updated)
+            soundEngine.playCoin()
+            state.copy(progress = updated, noticeMessage = "Bonus terkirim, morale joki naik!")
+        }
+    }
+
+    fun respondJockeyRequest(action: String) {
+        _uiState.update { state ->
+            val lj = state.progress.livingJockey
+            val req = lj.activeRequest ?: return@update state
+            var coins = state.progress.coins
+            var pj = state.progress.permanentJockey
+            var ownedJ = lj.ownedBikeIds
+            var refusals = lj.refusalCount
+            val msg: String
+            var nextReq: JockeyRequest? = null
+            when (action) {
+                "give" -> {
+                    if (coins < req.costCoins) {
+                        soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat turutin permintaan joki!")
+                    }
+                    coins -= req.costCoins
+                    pj = pj?.copy(morale = (pj.morale + req.rewardMorale).coerceAtMost(100))
+                    if (req.targetBikeId != null) ownedJ = (ownedJ + req.targetBikeId).distinct()
+                    msg = "Permintaan dipenuhi! Morale joki +${req.rewardMorale}%."
+                    soundEngine.playUpgrade()
+                }
+                "later" -> {
+                    nextReq = req
+                    msg = "Joki oke nunggu sebentar."
+                }
+                else -> {
+                    refusals += 1
+                    pj = pj?.copy(morale = (pj.morale - 14).coerceAtLeast(10))
+                    msg = "Ditolak! Morale joki turun."
+                }
+            }
+            val updated = state.progress.copy(
+                coins = coins,
+                permanentJockey = pj,
+                livingJockey = lj.copy(ownedBikeIds = ownedJ, activeRequest = nextReq, refusalCount = refusals, newsLog = (listOf(msg) + lj.newsLog).take(12)),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = msg)
+        }
+    }
+
+    fun setJockeyRideMode(mode: JockeyRideMode) {
+        _uiState.update { state ->
+            val lj = state.progress.livingJockey
+            val pj = state.progress.permanentJockey
+            if (mode != JockeyRideMode.HOME && pj == null) {
+                return@update state.copy(noticeMessage = "Rekrut joki permanen dulu di menu JOKI!")
+            }
+            if (mode != JockeyRideMode.HOME && (pj?.morale ?: 0) < 28) {
+                return@update state.copy(noticeMessage = "Joki lagi drop morale / capek, kasih bonus atau istirahat dulu!")
+            }
+            val updated = state.progress.copy(livingJockey = lj.copy(rideMode = mode))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Mode joki: ${mode.label}")
+        }
+    }
+
+    fun suggestJockeyTune(afr: Int, rearSprocket: Int) {
+        _uiState.update { state ->
+            val lj = state.progress.livingJockey
+            val accepts = Random.nextFloat() < 0.72f
+            val nextTune = if (accepts) lj.tuningStyle.copy(carbAfr = afr, rearSprocket = rearSprocket) else lj.tuningStyle
+            val msg = if (accepts) "Joki setuju nyoba settingan AFR $afr / gear $rearSprocket!" else "Joki bilang: \"Enakan gaya lama gua dulu bos!\""
+            val updated = state.progress.copy(livingJockey = lj.copy(tuningStyle = nextTune, newsLog = (listOf(msg) + lj.newsLog).take(12)))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = msg)
+        }
+    }
+
+    // ── Junker Restoration actions ──
+    fun buyJunkerBike(offer: JunkerOffer) {
+        _uiState.update { state ->
+            if (offer.bikeId in state.progress.ownedBikeIds) {
+                return@update state.copy(noticeMessage = "Kamu sudah punya motor ini!")
+            }
+            if (state.progress.coins < offer.askPrice) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang buat beli rongsok!")
+            }
+            val updated = state.progress.copy(
+                coins = state.progress.coins - offer.askPrice,
+                ownedBikeIds = state.progress.ownedBikeIds + offer.bikeId,
+                conditionByBike = state.progress.conditionByBike + (offer.bikeId to BikeCondition.RONGSOK),
+                restorationStageByBike = state.progress.restorationStageByBike + (offer.bikeId to 0),
+                selectedBikeId = offer.bikeId,
+            )
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "Bahan restorasi terbeli! Lanjutkan di Bengkel → Restorasi.")
+        }
+    }
+
+    fun advanceRestoration(bikeId: String) {
+        _uiState.update { state ->
+            val bike = BikeCatalog.byId(bikeId)
+            val cur = state.progress.restorationStageOf(bikeId)
+            if (cur >= 5) return@update state
+            val cost = RestorationCatalog.costForNextStage(bike, cur)
+            if (state.progress.coins < cost) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang (${formatCoins(cost)})!")
+            }
+            val next = cur + 1
+            val cond = if (next >= 5) BikeCondition.SEHAT else if (next >= 3) BikeCondition.LUMAYAN else BikeCondition.RONGSOK
+            val updated = state.progress.copy(
+                coins = state.progress.coins - cost,
+                restorationStageByBike = state.progress.restorationStageByBike + (bikeId to next),
+                conditionByBike = state.progress.conditionByBike + (bikeId to cond),
+            )
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "${bike.shortName}: ${RestorationStage.fromStep(next).label}!")
+        }
+    }
+
+    // ── Basecamp actions ──
+    fun upgradeBasecamp() {
+        _uiState.update { state ->
+            val bc = state.progress.basecamp
+            if (bc.level >= 4) return@update state
+            val nextTier = BasecampTier.fromLevel(bc.level + 1)
+            if (state.progress.coins < nextTier.upgradeCost) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang (${formatCoins(nextTier.upgradeCost)})!")
+            }
+            val updated = state.progress.copy(coins = state.progress.coins - nextTier.upgradeCost, basecamp = bc.copy(level = nextTier.level))
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "Basecamp naik ke ${nextTier.label}!")
+        }
+    }
+
+    fun customizeBasecamp(wallHex: Long, bannerText: String) {
+        _uiState.update { state ->
+            val updated = state.progress.copy(basecamp = state.progress.basecamp.copy(wallColorHex = wallHex, bannerText = bannerText.ifBlank { "BALAP MALAM" }.take(18)))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Tampilan Basecamp diperbarui!")
+        }
+    }
+
+    // ── Touring actions ──
+    fun travelToCity(cityId: String) {
+        _uiState.update { state ->
+            val t = state.progress.touring
+            val target = CityCatalog.byId(cityId)
+            if (cityId !in t.unlockedCityIds) return@update state.copy(noticeMessage = "Kota masih terkunci! Kalahkan Raja Kota sebelumnya.")
+            if (cityId == t.currentCityId) return@update state
+            val fuelNeed = target.fuelCost.coerceAtLeast(15)
+            if (t.fuelPercent < fuelNeed) {
+                return@update state.copy(noticeMessage = "Bensin kurang ($fuelNeed% dibutuhkan)! Isi bensin dulu atau panggil bantuan.")
+            }
+            val nextFuel = (t.fuelPercent - fuelNeed).coerceAtLeast(0)
+            val msg = if (state.progress.livingJockey.rideMode != JockeyRideMode.HOME) {
+                "Sampai di ${target.name} bareng joki! (-$fuelNeed% bensin)"
+            } else "Sampai di ${target.name}! (-$fuelNeed% bensin)"
+            val updated = state.progress.copy(touring = t.copy(currentCityId = target.id, fuelPercent = nextFuel, eventMessage = msg))
+            storage.save(updated)
+            soundEngine.playShiftPop()
+            state.copy(progress = updated, noticeMessage = msg)
+        }
+    }
+
+    fun returnToHomeCity() {
+        travelToCity("kota_awal")
+    }
+
+    fun refuelTouring(rescue: Boolean = false) {
+        _uiState.update { state ->
+            val cost = if (rescue) 350 else 140
+            if (state.progress.coins < cost) {
+                soundEngine.playFalseStart(); return@update state.copy(noticeMessage = "Koin kurang (${formatCoins(cost)})!")
+            }
+            val updated = state.progress.copy(coins = state.progress.coins - cost, touring = state.progress.touring.copy(fuelPercent = 100, eventMessage = if (rescue) "Dibantu mobil towing & isi penuh!" else "Bensin terisi penuh 100%!"))
+            storage.save(updated)
+            soundEngine.playUpgrade()
+            state.copy(progress = updated, noticeMessage = "Bensin penuh 100%!")
+        }
+    }
+
+    fun challengeCurrentCityKing() {
+        val state = _uiState.value
+        val city = state.progress.touring.currentCity
+        val targetId = state.browsingBike.id.takeIf { state.isOwned(it) } ?: state.progress.selectedBikeId
+        _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = null) }
+        _raceSnapshot.value = buildSnapshot(mode = RaceMode.TOURING_KING, bikeId = targetId, distance = RaceDistance.M402)
     }
 
     override fun onCleared() {

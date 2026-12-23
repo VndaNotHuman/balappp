@@ -110,8 +110,8 @@ fun CleanTopBar(
     coins: Int,
     wins: Int,
     losses: Int,
-    muted: Boolean,
-    onToggleMute: () -> Unit,
+    muted: Boolean = false,
+    onToggleMute: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     backTestTag: String = "nav_back_button",
 ) {
@@ -228,7 +228,7 @@ fun MainMenuScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             CleanTopBar(
-                title = "BALAP MALAM",
+                title = "BALAP MALAM - ${state.progress.touring.currentCity.shortName}",
                 coins = state.progress.coins,
                 wins = state.progress.wins,
                 losses = state.progress.losses,
@@ -464,6 +464,11 @@ fun PlayHubScreen(
     onSelectRentalJockey: (String) -> Unit,
     onRecruitPermJockey: (String) -> Unit,
     onFirePermJockey: () -> Unit,
+    onOpenCityRoam: () -> Unit = {},
+    onOpenLeague: () -> Unit = {},
+    onOpenStory: () -> Unit = {},
+    onOpenWeekendEvent: () -> Unit = {},
+    onOpenTouring: () -> Unit = {},
     onDismissNotice: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -603,6 +608,48 @@ fun PlayHubScreen(
                             ModeTile("2v2 GANTIAN", "R1 kamu, R2 nonton AI!", Color(0xFFA78BFA), Icons.Filled.Group, Modifier.weight(1f), "play_2v2_relay") {
                                 onStartTeam2v2(Team2v2Format.RELAY)
                             }
+                        }
+                    }
+
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            ModeTile("KELILING KOTA", "Jalan malam & tantang NPC", TachGreen, Icons.Filled.DirectionsBike, Modifier.weight(1f), "play_city_roam") {
+                                onOpenCityRoam()
+                            }
+                            ModeTile("LIGA MUSIM", "10 ronde • Klasemen & trofi", CoinGold, Icons.Filled.EmojiEvents, Modifier.weight(1f), "play_league") {
+                                onOpenLeague()
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            ModeTile("CERITA", "Bab bercabang & bos", NitroCyan, Icons.Filled.Star, Modifier.weight(1f), "play_story") {
+                                onOpenStory()
+                            }
+                            ModeTile(
+                                "MALAM MINGGU",
+                                if (state.progress.weekendEvent.isActive) "EVENT AKTIF! Bonus gede" else "Hari: ${state.progress.weekendEvent.dayName}",
+                                SodiumAmber,
+                                Icons.Filled.Flag,
+                                Modifier.weight(1f),
+                                "play_weekend_event",
+                            ) {
+                                onOpenWeekendEvent()
+                            }
+                        }
+                    }
+
+                    item {
+                        ModeTile(
+                            "TOURING ANTAR KOTA (${state.progress.touring.currentCity.shortName})",
+                            "Peta kota, Raja Kota, bensin & balik kota awal",
+                            Color(0xFFEC4899),
+                            Icons.Filled.LocalGasStation,
+                            Modifier.fillMaxWidth(),
+                            "play_touring",
+                        ) {
+                            onOpenTouring()
                         }
                     }
 

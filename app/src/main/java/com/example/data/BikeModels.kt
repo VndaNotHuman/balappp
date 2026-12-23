@@ -358,6 +358,10 @@ data class BikeVisualUpgrades(
     val teamNameSticker: String = "",
     val riderHelmetHex: Long? = null,
     val riderShirtHex: Long? = null,
+    val sponsorStickerText: String = "",
+    val frameMod: BikeFrameMod = BikeFrameMod.STOCK,
+    val restorationStage: Int = 5, // 0..4 rusty/project, 5 = fully restored/clean
+    val showPillionPassenger: Boolean = false,
 )
 
 data class BikeUpgradeState(
@@ -386,6 +390,10 @@ data class BikeUpgradeState(
         teamNameSticker: String = "",
         riderHelmetHex: Long? = null,
         riderShirtHex: Long? = null,
+        sponsorStickerText: String = "",
+        frameMod: BikeFrameMod = BikeFrameMod.STOCK,
+        restorationStage: Int = 5,
+        showPillionPassenger: Boolean = false,
     ): BikeVisualUpgrades {
         val rimPart = if (bike.transmission.isManual) UpgradePart.GEAR_SET else UpgradePart.CVT
         return BikeVisualUpgrades(
@@ -396,6 +404,10 @@ data class BikeUpgradeState(
             teamNameSticker = teamNameSticker,
             riderHelmetHex = riderHelmetHex,
             riderShirtHex = riderShirtHex,
+            sponsorStickerText = sponsorStickerText,
+            frameMod = frameMod,
+            restorationStage = restorationStage,
+            showPillionPassenger = showPillionPassenger,
         )
     }
 
@@ -1067,6 +1079,9 @@ object BikeCatalog {
         rareParts: List<RarePartDef> = emptyList(),
         jockeyWeightOverrideKg: Int? = null,
         tireWidthStyle: TireWidthStyle = TireWidthStyle.NORMAL,
+        frameMod: BikeFrameMod = BikeFrameMod.STOCK,
+        ecuEval: EcuMapEval? = null,
+        hasPillionPassenger: Boolean = false,
     ): ComputedBikeStats {
         val engBike = swappedEngineBike ?: bike
         val spec = upgrades.engineSpec
@@ -1119,7 +1134,7 @@ object BikeCatalog {
         }
 
         // Apply player's own workshop tuning!
-        if (!engBike.transmission.isManual) {
+        if (!bike.transmission.isManual) {
             val rollerDelta = (11f - tuning.rollerWeightG.coerceIn(7f, 15f)) / 4f
             accel *= (1f + rollerDelta * 0.13f)
             topSpeed += (-rollerDelta) * 5.5f
@@ -1132,7 +1147,7 @@ object BikeCatalog {
         val front = tuning.frontSprocket.coerceIn(13, 17).toFloat()
         val rear = tuning.rearSprocket.coerceIn(34, 46).toFloat()
         val ratioDelta = ((rear / front) - 2.60f).coerceIn(-0.85f, 0.95f)
-        val ratioScale = if (engBike.transmission.isManual) 1.0f else 0.45f
+        val ratioScale = if (bike.transmission.isManual) 1.0f else 0.45f
         accel *= (1f + ratioDelta * 0.22f * ratioScale)
         topSpeed -= ratioDelta * 12.5f * ratioScale
 
@@ -1162,6 +1177,14 @@ object BikeCatalog {
         val oilPowerMult = OilServiceHelper.powerMultFor(oilPercent)
         val oilHeatMult = OilServiceHelper.heatMultFor(oilPercent)
 
+        // Apply custom Frame Mod, ECU Mapping, & Pillion Passenger weight
+        val ecuPower = ecuEval?.powerMult ?: 1f
+        val ecuHeat = ecuEval?.heatMult ?: 1f
+        val pillionAccelMult = if (hasPillionPassenger) 0.92f else 1f
+        power *= ecuPower
+        accel *= frameMod.accelMult * pillionAccelMult * (0.94f + 0.06f * ecuPower)
+        topSpeed += frameMod.topSpeedBonusKmh
+
         // Apply fuel, condition, oil & jockey multipliers!
         power *= fuel.powerMult * condition.statMult * oilPowerMult
         accel *= fuel.accelMult * condition.statMult * oilPowerMult * (1f + effectiveJockeyAccelBonus)
@@ -1176,7 +1199,7 @@ object BikeCatalog {
         // Extra heat from high RPM (> 11.5k), racing fuel, Kering AFR, bad oil & sleep-engine
         val rpmHeat = ((effectiveRpm - 11500) / 3500f).coerceAtLeast(0f) * 0.28f
         val sleepHeat = if (engBike.isSleepEngine) 0.34f else 0f
-        val totalHeatLoad = (spec.heatLoad + rpmHeat + sleepHeat) * fuel.heatMult * carbEval.heatMult * oilHeatMult
+        val totalHeatLoad = (spec.heatLoad + rpmHeat + sleepHeat) * fuel.heatMult * carbEval.heatMult * oilHeatMult * ecuHeat
         val heatMargin = heatProtection - totalHeatLoad
         val heatRiskLabel = when {
             totalHeatLoad <= 0.14f -> "Sangat Aman"
@@ -1186,7 +1209,7 @@ object BikeCatalog {
             else -> "RAWAN JEBOL!"
         }
 
-        val transFactor = if (engBike.transmission.isManual) 0.96f else 1.0f
+        val transFactor = if (bike.transmission.isManual) 0.96f else 1.0f
         val avgSpeedMs = (topSpeed / 3.6f) * (0.56f + (accel.coerceAtMost(3.8f) * 0.052f))
         val est201 = (201f / avgSpeedMs.coerceAtLeast(15f)) * transFactor
 

@@ -1179,6 +1179,11 @@ fun RaceScreen(
                                 RaceMode.STORY_RIVAL -> "RIVAL TETAP #${snapshot.storyRival?.order ?: 1}"
                                 RaceMode.TEAM_2V2 -> "2v2 • 4 MOTOR BARENG"
                                 RaceMode.TEAM_2V2_RELAY -> "2v2 GANTIAN • RACE ${(snapshot.teamMatchState?.currentRaceIndex ?: 0) + 1}/2"
+                                RaceMode.LEAGUE -> "LIGA MUSIM"
+                                RaceMode.STORY -> "MODE CERITA"
+                                RaceMode.WEEKEND_EVENT -> "EVENT MALAM MINGGU"
+                                RaceMode.CITY_DUEL -> "TANTANG JALANAN"
+                                RaceMode.TOURING_KING -> "RAJA KOTA"
                             }
                             Surface(
                                 color = NitroCyan.copy(alpha = 0.2f),
