@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
+import com.example.data.WeatherCondition
 import com.example.game.ParticleType
+import com.example.game.PoliceChaseState
 import com.example.game.RaceParticle
 import com.example.game.RacePhase
 import com.example.game.RaceSnapshot
@@ -260,9 +262,10 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
         // 6. Particles behind bikes (opponent layer)
         drawParticles(snapshot.particles.filter { !it.isPlayer }, playerAnchorX, camMeters, pixelsPerMeter, oppLaneGroundY, bikeScale)
 
-        // 7. Opponent Bike (slightly smaller for depth perspective)
+        // 7. Opponent Bike or Ghost Shadow Bike (slightly smaller for depth perspective)
+        val isPoliceMode = snapshot.phase == RacePhase.POLICE_CHASE && snapshot.policeChase != null
         val oppScreenX = playerAnchorX + (snapshot.opponent.distanceM - camMeters) * pixelsPerMeter
-        if (oppScreenX in -260f..(w + 260f)) {
+        if (!isPoliceMode && oppScreenX in -260f..(w + 260f)) {
             drawDetailedBike(
                 bike = snapshot.opponentSetup.bike,
                 colorOption = snapshot.opponentSetup.color,
@@ -275,16 +278,26 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
                     riderLean = (snapshot.opponent.speedMs / 36f).coerceIn(0.25f, 0.95f),
                     exhaustFlameIntensity = (snapshot.opponent.exhaustFlameTimer * 3f).coerceIn(0f, 1f),
                     nitroActive = snapshot.opponent.nitroActiveTimer > 0f,
-                    showHeadlightBeam = true,
+                    showHeadlightBeam = !snapshot.opponentSetup.isGhost,
                     showRider = true,
                     isOpponent = true,
+                    isGhost = snapshot.opponentSetup.isGhost,
                     visualUpgrades = snapshot.opponentSetup.visualUpgrades,
                 ),
             )
         }
 
+        // 7b. Police Chase Cruiser & Road Obstacles!
+        if (isPoliceMode) {
+            val chase = snapshot.policeChase
+            drawPoliceObstacles(chase, snapshot.player.distanceM, playerAnchorX, pixelsPerMeter, oppLaneGroundY, playerLaneGroundY, bikeScale)
+            val copX = playerAnchorX - (chase.policeGapMeters * pixelsPerMeter * 0.42f).coerceIn(60f, playerAnchorX + 120f)
+            drawPoliceCar(copX, oppLaneGroundY + (playerLaneGroundY - oppLaneGroundY) * 0.3f, bikeScale, chase.sirenPhase)
+        }
+
         // 8. Player particles
-        drawParticles(snapshot.particles.filter { it.isPlayer }, playerAnchorX, camMeters, pixelsPerMeter, playerLaneGroundY, bikeScale)
+        val playerLaneY = if (isPoliceMode && snapshot.policeChase?.playerLane == 0) oppLaneGroundY else playerLaneGroundY
+        drawParticles(snapshot.particles.filter { it.isPlayer }, playerAnchorX, camMeters, pixelsPerMeter, playerLaneY, bikeScale)
 
         // 9. Player Bike
         val playerScreenX = playerAnchorX + (snapshot.player.distanceM - camMeters) * pixelsPerMeter
@@ -292,7 +305,7 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
             bike = snapshot.playerBike,
             colorOption = snapshot.playerColor,
             centerX = playerScreenX,
-            groundY = playerLaneGroundY,
+            groundY = playerLaneY,
             scale = bikeScale,
             pose = BikePose(
                 wheelAngleRad = snapshot.player.wheelAngleRad,
@@ -323,6 +336,19 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
                     cap = StrokeCap.Round,
                 )
             }
+        }
+
+        // 11. Weather Atmosphere: Rain streaks / Fog haze!
+        when (snapshot.weather) {
+            WeatherCondition.RAIN -> drawRainOverlay(w, h, sidewalkY, snapshot.raceTimeSec + snapshot.countdownTimer)
+            WeatherCondition.FOG -> drawFogOverlay(w, h, horizonY, camMeters)
+            WeatherCondition.CLEAR -> Unit
+        }
+
+        // 12. Subtle police hit flash
+        val hitFlash = snapshot.policeChase?.hitFlashTimer ?: 0f
+        if (hitFlash > 0f) {
+            drawRect(Color(0x55FF1744).copy(alpha = (hitFlash * 0.6f).coerceIn(0f, 0.45f)), size = Size(w, h))
         }
     }
 }
@@ -525,7 +551,138 @@ private fun DrawScope.drawParticles(
             ParticleType.FLAME -> Color(0xFFFF7A00).copy(alpha = alpha * 0.85f)
             ParticleType.NITRO_FLAME -> Color(0xFF00E5FF).copy(alpha = alpha * 0.9f)
             ParticleType.SPARK -> Color(0xFFFDE047).copy(alpha = alpha)
+            ParticleType.WATER_SPRAY -> Color(0xFF7DD3FC).copy(alpha = alpha * 0.45f)
+            ParticleType.BLOW_SMOKE -> Color(0xFFE2E8F0).copy(alpha = alpha * 0.78f)
         }
         drawCircle(color = c, radius = p.size * scale * 0.65f, center = Offset(sx, sy))
+    }
+}
+
+private fun DrawScope.drawRainOverlay(w: Float, h: Float, sidewalkY: Float, t: Float) {
+    // Wet glossy sheen over asphalt
+    drawRect(
+        color = Color(0x1C38BDF8),
+        topLeft = Offset(0f, sidewalkY),
+        size = Size(w, h - sidewalkY),
+    )
+    val dropCount = 72
+    for (i in 0 until dropCount) {
+        val xBase = ((i * 89f + t * 420f) % (w + 160f)) - 80f
+        val yBase = ((i * 61f + t * 1150f) % (h + 80f)) - 40f
+        drawLine(
+            color = Color(0x55BAE6FD),
+            start = Offset(xBase, yBase),
+            end = Offset(xBase - 14f, yBase + 28f),
+            strokeWidth = 1.4f,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+private fun DrawScope.drawFogOverlay(w: Float, h: Float, horizonY: Float, camMeters: Float) {
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0x55CBD5E1), Color(0x99E2E8F0), Color(0x33CBD5E1)),
+            startY = horizonY - 90f,
+            endY = h,
+        ),
+        topLeft = Offset(0f, horizonY - 90f),
+        size = Size(w, h - horizonY + 90f),
+    )
+    // Rolling soft mist banks
+    for (i in 0 until 6) {
+        val mx = (((i * 290f - camMeters * 18f) % (w + 360f)) + (w + 360f)) % (w + 360f) - 180f
+        val my = horizonY - 12f + (i % 3) * 42f
+        drawOval(
+            color = Color(0x33F1F5F9),
+            topLeft = Offset(mx, my),
+            size = Size(280f, 70f),
+        )
+    }
+}
+
+private fun DrawScope.drawPoliceObstacles(
+    chase: PoliceChaseState,
+    playerDistM: Float,
+    anchorX: Float,
+    pixelsPerMeter: Float,
+    lane0Y: Float,
+    lane1Y: Float,
+    scale: Float,
+) {
+    for (obs in chase.obstacles) {
+        if (obs.hit) continue
+        val ox = anchorX + (obs.xMeters - playerDistM) * pixelsPerMeter
+        if (ox < -80f || ox > size.width + 100f) continue
+        val oy = if (obs.lane == 0) lane0Y else lane1Y
+        when (obs.kind) {
+            0 -> { // Orange traffic cone
+                val p = Path().apply {
+                    moveTo(ox, oy - 24f * scale)
+                    lineTo(ox - 10f * scale, oy + 2f)
+                    lineTo(ox + 10f * scale, oy + 2f)
+                    close()
+                }
+                drawPath(p, Color(0xFFFF6D00))
+                drawLine(Color.White, Offset(ox - 4f * scale, oy - 10f * scale), Offset(ox + 4f * scale, oy - 10f * scale), strokeWidth = 3f)
+            }
+            1 -> { // Police barricade
+                drawRoundRect(
+                    color = Color(0xFFDC2626),
+                    topLeft = Offset(ox - 18f * scale, oy - 24f * scale),
+                    size = Size(36f * scale, 18f * scale),
+                    cornerRadius = CornerRadius(3f, 3f),
+                )
+                drawLine(Color.White, Offset(ox - 14f * scale, oy - 15f * scale), Offset(ox + 14f * scale, oy - 15f * scale), strokeWidth = 4f)
+            }
+            else -> { // Road pothole
+                drawOval(
+                    color = Color(0xCC020617),
+                    topLeft = Offset(ox - 20f * scale, oy - 5f * scale),
+                    size = Size(40f * scale, 12f * scale),
+                )
+                drawOval(
+                    color = Color(0x66475569),
+                    topLeft = Offset(ox - 20f * scale, oy - 5f * scale),
+                    size = Size(40f * scale, 12f * scale),
+                    style = Stroke(width = 2f),
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawPoliceCar(cx: Float, groundY: Float, scale: Float, sirenPhase: Float) {
+    val redOn = sin(sirenPhase * 14f) >= 0f
+    // Siren glow spilling over asphalt
+    drawCircle(
+        color = (if (redOn) Color(0xFFEF4444) else Color(0xFF3B82F6)).copy(alpha = 0.34f),
+        radius = 85f * scale,
+        center = Offset(cx, groundY - 46f * scale),
+    )
+    withTransform({
+        translate(left = cx, top = groundY)
+        scale(scale, scale, Offset.Zero)
+    }) {
+        // Car body
+        drawRoundRect(Color(0xFF0F172A), Offset(-78f, -34f), Size(154f, 26f), CornerRadius(8f, 8f))
+        drawRoundRect(Color(0xFFE2E8F0), Offset(-48f, -54f), Size(86f, 26f), CornerRadius(10f, 10f))
+        drawRect(Color(0xFF2563EB), Offset(-76f, -24f), Size(150f, 5f))
+        // Windows
+        drawRoundRect(Color(0xFF1E293B), Offset(-38f, -49f), Size(66f, 16f), CornerRadius(5f, 5f))
+        // Flashing roof lightbar
+        drawRoundRect(
+            color = if (redOn) Color(0xFFFF2244) else Color(0xFF60A5FA),
+            topLeft = Offset(-12f, -63f),
+            size = Size(24f, 9f),
+            cornerRadius = CornerRadius(4f, 4f),
+        )
+        // Wheels
+        drawCircle(Color(0xFF020617), radius = 14f, center = Offset(-46f, -8f))
+        drawCircle(Color(0xFFCBD5E1), radius = 6f, center = Offset(-46f, -8f))
+        drawCircle(Color(0xFF020617), radius = 14f, center = Offset(46f, -8f))
+        drawCircle(Color(0xFFCBD5E1), radius = 6f, center = Offset(46f, -8f))
+        // Headlight
+        drawLine(Color(0xFFFEF08A), Offset(76f, -22f), Offset(180f, -14f), strokeWidth = 18f, cap = StrokeCap.Round, alpha = 0.22f)
     }
 }

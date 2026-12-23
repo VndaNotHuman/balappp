@@ -49,6 +49,8 @@ class SoundEngine {
     private val loseChord: ShortArray by lazy { generateArpeggio(doubleArrayOf(349.23, 311.13, 261.63), 0.45) }
     private val coinPing: ShortArray by lazy { generateTone(1320.0, 0.11, 0.32, squareMix = 0.08) }
     private val upgradeChime: ShortArray by lazy { generateArpeggio(doubleArrayOf(587.33, 880.0), 0.24) }
+    private val engineBoom: ShortArray by lazy { generateWhoosh(0.75, 0.68) }
+    private val sirenWoop: ShortArray by lazy { generateSiren(0.65, 0.42) }
 
     fun startEngineLoop() {
         if (engineRunning.getAndSet(true)) return
@@ -214,6 +216,8 @@ class SoundEngine {
     fun playLose() = playAsync(loseChord)
     fun playCoin() = playAsync(coinPing)
     fun playUpgrade() = playAsync(upgradeChime)
+    fun playEngineBoom() = playAsync(engineBoom)
+    fun playSiren() = playAsync(sirenWoop)
 
     private fun playAsync(pcm: ShortArray) {
         if (isMuted) return
@@ -318,6 +322,22 @@ class SoundEngine {
             val localEnv = exp(-localT * 8.5)
             val s = sin(2.0 * PI * freqs[idx] * localT) * localEnv * 0.38
             data[i] = (s * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return data
+    }
+
+    private fun generateSiren(durationSec: Double, volume: Double): ShortArray {
+        val count = (sampleRate * durationSec).toInt()
+        val data = ShortArray(count)
+        var phase = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val freq = 620.0 + sin(t * 2.0 * PI * 3.0) * 260.0
+            phase += freq / sampleRate
+            val s = sin(phase * 2.0 * PI) * 0.72 + (if (sin(phase * 2.0 * PI) >= 0.0) 0.28 else -0.28)
+            val env = sin(PI * (t / durationSec)).coerceAtLeast(0.0)
+            data[i] = (s * env * volume * Short.MAX_VALUE).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
         return data
     }

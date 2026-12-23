@@ -34,9 +34,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocalPolice
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbCloudy
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -63,14 +70,21 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.RaceDistance
+import com.example.data.RaceMode
+import com.example.data.TournamentHelper
 import com.example.data.TransmissionType
+import com.example.data.WeatherCondition
+import com.example.data.WeatherSelection
 import com.example.game.FeedbackTone
+import com.example.game.PoliceChaseState
 import com.example.game.RacePhase
 import com.example.game.RaceSnapshot
 import com.example.ui.canvas.drawRaceWorld
@@ -92,10 +106,12 @@ fun RaceScreen(
     snapshot: RaceSnapshot,
     playerCoins: Int,
     muted: Boolean,
+    weatherSelection: WeatherSelection,
     bestTimeForDistance: Float?,
     onScreenActiveChanged: (Boolean) -> Unit,
     onStepFrame: (Float) -> Unit,
     onSelectDistance: (RaceDistance) -> Unit,
+    onSelectWeather: (WeatherSelection) -> Unit,
     onSelectBet: (Int) -> Unit,
     onBeginCountdown: () -> Unit,
     onGasHeldChanged: (Boolean) -> Unit,
@@ -103,6 +119,8 @@ fun RaceScreen(
     onClutchHeldChanged: (Boolean) -> Unit,
     onShiftGear: () -> Unit,
     onActivateNitro: () -> Unit,
+    onTriggerPoliceChase: () -> Unit,
+    onSwitchPoliceLane: (Int) -> Unit,
     onRaceAgain: () -> Unit,
     onBackToGarage: () -> Unit,
     onToggleMute: () -> Unit,
@@ -131,13 +149,18 @@ fun RaceScreen(
         }
     }
 
-    val isCountdown = snapshot.phase == RacePhase.COUNTDOWN_RED ||
+    val isCountdown = snapshot.phase == RacePhase.COUNTDOWN_PRE ||
+        snapshot.phase == RacePhase.COUNTDOWN_RED ||
         snapshot.phase == RacePhase.COUNTDOWN_YELLOW_1 ||
         snapshot.phase == RacePhase.COUNTDOWN_YELLOW_2
     val isRacing = snapshot.phase == RacePhase.RACING
-    val isEnd = snapshot.phase == RacePhase.FINISHED || snapshot.phase == RacePhase.FALSE_START
+    val isPoliceChase = snapshot.phase == RacePhase.POLICE_CHASE
+    val isEnd = snapshot.phase == RacePhase.FINISHED ||
+        snapshot.phase == RacePhase.FALSE_START ||
+        snapshot.phase == RacePhase.ENGINE_BLOWN
     val isManual = snapshot.playerBike.transmission.isManual
     val hasClutch = snapshot.playerBike.transmission == TransmissionType.MANUAL_KOPLING
+    val policeChase = snapshot.policeChase
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Full-bleed live night drag world
@@ -152,13 +175,13 @@ fun RaceScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            // ── TOP BAR: Back | Ultra-slim distance strip | Big Timer | Mute ──
+            // ── TOP BAR: Back | Track progress OR Police siren bar | Weather & Temp | Timer | Mute ──
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 IconButton(
                     onClick = onBackToGarage,
@@ -174,27 +197,43 @@ fun RaceScreen(
                     )
                 }
 
-                // Slim track line with two racer dots (NO heavy card box!)
-                MinimalTrackProgress(
-                    playerDist = snapshot.player.distanceM,
-                    oppDist = snapshot.opponent.distanceM,
-                    goalMeters = snapshot.distance.meters,
-                    distanceLabel = snapshot.distance.label,
-                    oppSpecLabel = snapshot.opponentSetup.specLabel,
-                    modifier = Modifier.weight(1f),
-                )
+                if (isPoliceChase && policeChase != null) {
+                    PoliceChaseTopBar(
+                        chase = policeChase,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    MinimalTrackProgress(
+                        playerDist = snapshot.player.distanceM,
+                        oppDist = snapshot.opponent.distanceM,
+                        goalMeters = snapshot.distance.meters,
+                        distanceLabel = snapshot.distance.label,
+                        oppSpecLabel = snapshot.opponentSetup.specLabel,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // Compact Weather & Engine Temp indicators during active race/countdown
+                if (!isPoliceChase && snapshot.phase != RacePhase.INTRO) {
+                    WeatherChip(weather = snapshot.weather)
+                    EngineTempChip(tempC = snapshot.player.engineTempC)
+                }
 
                 // Crisp big timer directly over sky
                 Text(
-                    text = "%.3f".format(snapshot.raceTimeSec),
+                    text = if (isPoliceChase && policeChase != null) {
+                        "%.1fs".format(policeChase.timeRemainingSec.coerceAtLeast(0f))
+                    } else {
+                        "%.3f".format(snapshot.raceTimeSec)
+                    },
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Black,
-                    fontSize = 24.sp,
-                    color = Color.White,
+                    fontSize = 22.sp,
+                    color = if (isPoliceChase) SodiumAmber else Color.White,
                     letterSpacing = 0.5.sp,
                     modifier = Modifier
                         .background(Color(0x88090D16), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
 
                 IconButton(
@@ -214,6 +253,7 @@ fun RaceScreen(
 
             // ── COUNTDOWN DRAG TREE (floating cleanly top-center) ──
             if (isCountdown) {
+                val preStage = snapshot.phase == RacePhase.COUNTDOWN_PRE
                 val redOn = snapshot.phase == RacePhase.COUNTDOWN_RED
                 val y1On = snapshot.phase == RacePhase.COUNTDOWN_YELLOW_1
                 val y2On = snapshot.phase == RacePhase.COUNTDOWN_YELLOW_2
@@ -227,15 +267,24 @@ fun RaceScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DragLampDot(RedlineCrimson, redOn)
+                    DragLampDot(RedlineCrimson, redOn || preStage)
                     DragLampDot(SodiumAmber, y1On)
                     DragLampDot(SodiumAmber, y2On)
                     DragLampDot(TachGreen, false)
                     Text(
-                        text = if (redOn) "GEBER!" else "SIAP...",
+                        text = when {
+                            preStage -> if (snapshot.mode == RaceMode.OFFICIAL_DRAG) "PRE-STAGE" else "BERSIAP"
+                            redOn -> "GEBER!"
+                            y1On -> "SIAP..."
+                            else -> "TUNGGU HIJAU"
+                        },
                         fontWeight = FontWeight.Black,
-                        fontSize = 14.sp,
-                        color = if (redOn) RedlineCrimson else SodiumAmber,
+                        fontSize = 13.sp,
+                        color = when {
+                            preStage -> Color.White
+                            redOn -> RedlineCrimson
+                            else -> SodiumAmber
+                        },
                     )
                 }
             }
@@ -270,9 +319,229 @@ fun RaceScreen(
                 }
             }
 
+            // ── POLICE CHASE CONTROLS & OUTCOME ──
+            if (isPoliceChase && policeChase != null) {
+                if (policeChase.escaped == null) {
+                    // Bottom-Left: Lane Dodge buttons + speed
+                    Row(
+                        modifier = Modifier.align(Alignment.BottomStart),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val topActive = policeChase.playerLane == 0
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(width = 112.dp, height = 56.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (topActive) NitroCyan else Color(0xCC182235))
+                                    .border(
+                                        width = if (topActive) 2.5.dp else 1.5.dp,
+                                        color = if (topActive) Color.White else NitroCyan.copy(alpha = 0.6f),
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                    .clickable { onSwitchPoliceLane(0) }
+                                    .testTag("police_lane_up"),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.KeyboardArrowUp,
+                                        contentDescription = "Jalur Atas",
+                                        tint = if (topActive) Color(0xFF001C26) else Color.White,
+                                    )
+                                    Text(
+                                        text = "ATAS",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 14.sp,
+                                        color = if (topActive) Color(0xFF001C26) else Color.White,
+                                    )
+                                }
+                            }
+
+                            val botActive = policeChase.playerLane == 1
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(width = 112.dp, height = 56.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (botActive) NitroCyan else Color(0xCC182235))
+                                    .border(
+                                        width = if (botActive) 2.5.dp else 1.5.dp,
+                                        color = if (botActive) Color.White else NitroCyan.copy(alpha = 0.6f),
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                    .clickable { onSwitchPoliceLane(1) }
+                                    .testTag("police_lane_down"),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Jalur Bawah",
+                                        tint = if (botActive) Color(0xFF001C26) else Color.White,
+                                    )
+                                    Text(
+                                        text = "BAWAH",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 14.sp,
+                                        color = if (botActive) Color(0xFF001C26) else Color.White,
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                            Text(
+                                text = "${snapshot.player.speedKmh.toInt()}",
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 38.sp,
+                                lineHeight = 36.sp,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "KM/J",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = TextSecondary,
+                            )
+                        }
+                    }
+
+                    // Bottom-Right: Hold GAS to outrun police
+                    val gasActive = snapshot.isGasHeld
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(width = 142.dp, height = 92.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                if (gasActive) Brush.verticalGradient(listOf(TachGreen, Color(0xFF00A854)))
+                                else Brush.verticalGradient(listOf(SodiumAmber, Color(0xFFD97706)))
+                            )
+                            .border(
+                                width = if (gasActive) 3.dp else 2.dp,
+                                color = if (gasActive) Color.White else CoinGold,
+                                shape = RoundedCornerShape(20.dp),
+                            )
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    onGasHeldChanged(true)
+                                    waitForUpOrCancellation()
+                                    onGasHeldChanged(false)
+                                }
+                            }
+                            .testTag("police_gas_button"),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "GAS POL",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 20.sp,
+                                color = Color(0xFF141000),
+                                letterSpacing = 1.sp,
+                            )
+                            Text(
+                                text = "Hindari cone!",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF2E2200),
+                            )
+                        }
+                    }
+                } else {
+                    // Police chase result modal
+                    val escaped = policeChase.escaped == true
+                    val accent = if (escaped) TachGreen else RedlineCrimson
+                    Surface(
+                        color = Color(0xF20B101D),
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .width(410.dp)
+                            .border(2.dp, accent, RoundedCornerShape(22.dp)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                Icons.Default.LocalPolice,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(34.dp),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = if (escaped) "LOLOS DARI POLISI!" else "TERTANGKAP! KENA TILANG",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Black,
+                                color = accent,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = if (escaped) {
+                                    "Mantap, kamu berhasil kabur dari kejaran patroli!"
+                                } else {
+                                    "Motor ketahan patroli sebentar dan kena denda tilang."
+                                },
+                                fontSize = 12.sp,
+                                color = Color.White.copy(alpha = 0.85f),
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            ResultStat(
+                                label = if (escaped) "Bonus Kabur" else "Denda Tilang",
+                                value = if (escaped) {
+                                    "+${formatCoins(abs(policeChase.coinsDelta))} Koin"
+                                } else {
+                                    "-${formatCoins(abs(policeChase.coinsDelta))} Koin"
+                                },
+                                valueColor = if (escaped) CoinGold else RedlineCrimson,
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onBackToGarage,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("police_result_garage"),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text(stringResource(R.string.btn_back_garage), color = Color.White, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Button(
+                                    onClick = onRaceAgain,
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .height(48.dp)
+                                        .testTag("police_result_continue"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SodiumAmber,
+                                        contentColor = Color(0xFF1A1000),
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text(
+                                        text = if (snapshot.mode == RaceMode.TOURNAMENT) "KE BRACKET" else "LANJUT",
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // ── BOTTOM HUD: Big Arc RPM Gauge + Speed + Gear (Left) | Clean Ergonomic Controls (Right) ──
-            if (!isEnd && snapshot.phase != RacePhase.INTRO) {
-                // Bottom-Left: Minimalist Real Drag Racing Gauge Cluster
+            if (!isEnd && !isPoliceChase && snapshot.phase != RacePhase.INTRO) {
                 Row(
                     modifier = Modifier.align(Alignment.BottomStart),
                     verticalAlignment = Alignment.Bottom,
@@ -308,13 +577,11 @@ fun RaceScreen(
                     }
                 }
 
-                // Bottom-Right: Thumb-friendly Race Buttons
                 Column(
                     modifier = Modifier.align(Alignment.BottomEnd),
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // During countdown: show hint / compact NITRO disabled; during race: bold NITRO pill
                     if (isRacing) {
                         val nitroReady = !snapshot.player.nitroUsed
                         val nitroActive = snapshot.player.nitroActiveTimer > 0f
@@ -368,7 +635,6 @@ fun RaceScreen(
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         if (isCountdown) {
-                            // BIG GEBER BUTTON (hold or tap to keep RPM in GREEN before GO!)
                             val geberActive = snapshot.isGeberHeld
                             val inGreen = snapshot.player.rpmNormalized in snapshot.greenZoneLow..snapshot.greenZoneHigh
                             Box(
@@ -415,7 +681,6 @@ fun RaceScreen(
                                 }
                             }
                         } else if (isRacing) {
-                            // Dedicated KOPLING button for Manual Kopling bikes (e.g., MX King)
                             if (hasClutch) {
                                 val clutchActive = snapshot.isClutchHeld
                                 Box(
@@ -448,7 +713,6 @@ fun RaceScreen(
                                 }
                             }
 
-                            // BIG OPER GIGI button for all manual bikes
                             if (isManual) {
                                 val inGreen = snapshot.player.rpmNormalized in snapshot.greenZoneLow..snapshot.greenZoneHigh
                                 val canShift = snapshot.player.gear < 5
@@ -491,7 +755,6 @@ fun RaceScreen(
                             }
                         }
 
-                        // BIG GAS PEDAL (pressing before GO = FALSE START!)
                         val gasActive = snapshot.isGasHeld
                         Box(
                             contentAlignment = Alignment.Center,
@@ -546,14 +809,20 @@ fun RaceScreen(
                 }
             }
 
-            // ── PRE-RACE INTRO CARD (Opponent "XX Free" + Distance + Betting) ──
+            // ── PRE-RACE INTRO CARD (Mode, Rival Character, Career Dialog, Weather, Distance, Betting) ──
             if (snapshot.phase == RacePhase.INTRO) {
+                val canChangeDistance = snapshot.mode == RaceMode.QUICK_RACE ||
+                    snapshot.mode == RaceMode.OFFICIAL_DRAG ||
+                    snapshot.mode == RaceMode.GHOST
+                val canBet = snapshot.mode == RaceMode.QUICK_RACE || snapshot.mode == RaceMode.OFFICIAL_DRAG
+                val canPickWeather = snapshot.mode != RaceMode.CAREER
+
                 Surface(
                     color = Color(0xEC0B101D),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .width(490.dp)
+                        .width(510.dp)
                         .border(1.5.dp, SodiumAmber.copy(alpha = 0.75f), RoundedCornerShape(20.dp)),
                 ) {
                     Column(
@@ -562,33 +831,77 @@ fun RaceScreen(
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val modeTag = when (snapshot.mode) {
+                                RaceMode.QUICK_RACE -> "BALAP CEPAT"
+                                RaceMode.OFFICIAL_DRAG -> "DRAG RESMI • RT"
+                                RaceMode.CAREER -> "KARIR BAB ${snapshot.careerStage?.chapter ?: 1}"
+                                RaceMode.TOURNAMENT -> TournamentHelper.roundNames.getOrElse(snapshot.tournamentRoundIndex ?: 0) { "TURNAMEN" }.uppercase()
+                                RaceMode.GHOST -> "LAWAN GHOST"
+                            }
+                            Surface(
+                                color = NitroCyan.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = modeTag,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = NitroCyan,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                            Text(
+                                text = "${snapshot.distance.mapName.uppercase()} • ${snapshot.distance.label}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White.copy(alpha = 0.85f),
+                                letterSpacing = 0.8.sp,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${snapshot.distance.mapName.uppercase()} • ${snapshot.distance.label}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = NitroCyan,
-                            letterSpacing = 1.sp,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Lawan: ${snapshot.opponentSetup.labelText}",
-                            fontSize = 17.sp,
+                            text = if (snapshot.opponentSetup.isGhost) {
+                                snapshot.opponentSetup.labelText
+                            } else {
+                                "Lawan: ${snapshot.opponentSetup.rivalName}"
+                            },
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Black,
                             color = Color.White,
                             textAlign = TextAlign.Center,
                         )
+                        if (!snapshot.opponentSetup.isGhost) {
+                            Text(
+                                text = "${snapshot.opponentSetup.bike.shortName} (${snapshot.opponentSetup.stats.effectiveCc}cc) • ${snapshot.opponentSetup.specLabel}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SodiumAmber,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                         Spacer(Modifier.height(3.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = snapshot.opponentSetup.bike.transmission.label,
-                                fontSize = 11.sp,
-                                color = TextSecondary,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text("•", color = TextSecondary)
+                            if (!snapshot.opponentSetup.isGhost) {
+                                Surface(
+                                    color = RedlineCrimson.copy(alpha = 0.22f),
+                                    shape = RoundedCornerShape(99.dp),
+                                ) {
+                                    Text(
+                                        text = snapshot.opponentSetup.rivalStyle.label,
+                                        fontSize = 10.sp,
+                                        color = Color(0xFFFF8AA0),
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = CoinGold, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(3.dp))
@@ -611,151 +924,217 @@ fun RaceScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(8.dp))
-
-                        // Distance selector chips
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            RaceDistance.entries.forEach { dist ->
-                                val active = dist == snapshot.distance
-                                Surface(
-                                    color = if (active) NitroCyan else Color(0xFF151E30),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(36.dp)
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (active) NitroCyan else NightBorder,
-                                            shape = RoundedCornerShape(10.dp),
-                                        )
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onSelectDistance(dist) }
-                                        .testTag("intro_dist_${dist.key}"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = dist.label,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 11.sp,
-                                            color = if (active) Color(0xFF001C26) else Color.White,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-
-                        // Mode Taruhan (0, 1.000, 5.000, 10.000, SEMUA)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        // Career dialog quote
+                        snapshot.careerStage?.dialog?.let { quote ->
+                            Spacer(Modifier.height(5.dp))
                             Text(
-                                text = "MODE TARUHAN (Menang 2x)",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = SodiumAmber,
-                                letterSpacing = 0.6.sp,
-                            )
-                            Text(
-                                text = "Koin: ${formatCoins(playerCoins)}",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = CoinGold,
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        val betOptions = listOf(
-                            0 to "0",
-                            1_000 to "1.000",
-                            5_000 to "5.000",
-                            10_000 to "10.000",
-                            playerCoins.coerceAtLeast(0) to "SEMUA",
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            betOptions.forEach { (amount, label) ->
-                                val isAllIn = label == "SEMUA"
-                                val enabled = if (isAllIn) playerCoins > 0 else amount <= playerCoins
-                                val active = if (isAllIn) {
-                                    playerCoins > 0 && snapshot.betCoins == playerCoins
-                                } else {
-                                    snapshot.betCoins == amount
-                                }
-                                Surface(
-                                    color = when {
-                                        active -> SodiumAmber
-                                        enabled -> Color(0xFF151E30)
-                                        else -> Color(0xFF0E1320)
-                                    },
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(34.dp)
-                                        .border(
-                                            width = 1.dp,
-                                            color = when {
-                                                active -> SodiumAmber
-                                                enabled -> NightBorder
-                                                else -> NightBorder.copy(alpha = 0.4f)
-                                            },
-                                            shape = RoundedCornerShape(9.dp),
-                                        )
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .clickable(enabled = enabled) { onSelectBet(amount) }
-                                        .testTag("intro_bet_${label.lowercase()}"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = label,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 11.sp,
-                                            color = when {
-                                                active -> Color(0xFF1A1000)
-                                                enabled -> Color.White
-                                                else -> TextSecondary.copy(alpha = 0.4f)
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    color = if (snapshot.betCoins > 0) Color(0x28FFB300) else Color(0x18FFFFFF),
-                                    shape = RoundedCornerShape(8.dp),
-                                )
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Taruhan: ${formatCoins(snapshot.betCoins)} Koin",
+                                text = "\"$quote\"",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
-                                color = if (snapshot.betCoins > 0) CoinGold else TextSecondary,
+                                fontStyle = FontStyle.Italic,
+                                color = Color.White.copy(alpha = 0.85f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                        }
+
+                        // Weather selector (hidden/locked in Career)
+                        Spacer(Modifier.height(7.dp))
+                        if (canPickWeather) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("CUACA:", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = TextSecondary)
+                                WeatherSelection.entries.forEach { ws ->
+                                    val active = weatherSelection == ws
+                                    Surface(
+                                        color = if (active) NitroCyan else Color(0xFF151E30),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (active) NitroCyan else NightBorder,
+                                                shape = RoundedCornerShape(8.dp),
+                                            )
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onSelectWeather(ws) }
+                                            .testTag("intro_weather_${ws.key}"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = ws.label,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 10.sp,
+                                                color = if (active) Color(0xFF001C26) else Color.White,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            WeatherChip(weather = snapshot.weather)
+                        }
+
+                        if (canChangeDistance) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                RaceDistance.entries.forEach { dist ->
+                                    val active = dist == snapshot.distance
+                                    Surface(
+                                        color = if (active) NitroCyan else Color(0xFF151E30),
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (active) NitroCyan else NightBorder,
+                                                shape = RoundedCornerShape(9.dp),
+                                            )
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .clickable { onSelectDistance(dist) }
+                                            .testTag("intro_dist_${dist.key}"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = dist.label,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 11.sp,
+                                                color = if (active) Color(0xFF001C26) else Color.White,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (canBet) {
+                            Spacer(Modifier.height(7.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "MODE TARUHAN (Menang 2x)",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = SodiumAmber,
+                                    letterSpacing = 0.6.sp,
+                                )
+                                Text(
+                                    text = "Koin: ${formatCoins(playerCoins)}",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CoinGold,
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            val betOptions = listOf(
+                                0 to "0",
+                                1_000 to "1.000",
+                                5_000 to "5.000",
+                                10_000 to "10.000",
+                                playerCoins.coerceAtLeast(0) to "SEMUA",
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                betOptions.forEach { (amount, label) ->
+                                    val isAllIn = label == "SEMUA"
+                                    val enabled = if (isAllIn) playerCoins > 0 else amount <= playerCoins
+                                    val active = if (isAllIn) {
+                                        playerCoins > 0 && snapshot.betCoins == playerCoins
+                                    } else {
+                                        snapshot.betCoins == amount
+                                    }
+                                    Surface(
+                                        color = when {
+                                            active -> SodiumAmber
+                                            enabled -> Color(0xFF151E30)
+                                            else -> Color(0xFF0E1320)
+                                        },
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .border(
+                                                width = 1.dp,
+                                                color = when {
+                                                    active -> SodiumAmber
+                                                    enabled -> NightBorder
+                                                    else -> NightBorder.copy(alpha = 0.4f)
+                                                },
+                                                shape = RoundedCornerShape(9.dp),
+                                            )
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .clickable(enabled = enabled) { onSelectBet(amount) }
+                                            .testTag("intro_bet_${label.lowercase()}"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = label,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 11.sp,
+                                                color = when {
+                                                    active -> Color(0xFF1A1000)
+                                                    enabled -> Color.White
+                                                    else -> TextSecondary.copy(alpha = 0.4f)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(5.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        color = if (snapshot.betCoins > 0) Color(0x28FFB300) else Color(0x18FFFFFF),
+                                        shape = RoundedCornerShape(8.dp),
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Taruhan: ${formatCoins(snapshot.betCoins)} Koin",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (snapshot.betCoins > 0) CoinGold else TextSecondary,
+                                )
+                                Text(
+                                    text = if (snapshot.betCoins > 0) {
+                                        "Total Menang: +${formatCoins(snapshot.opponentSetup.rewardCoinsWin + snapshot.betCoins * 2)}"
+                                    } else {
+                                        "Ban: ${snapshot.playerTire.label}"
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (snapshot.betCoins > 0) TachGreen else TextSecondary,
+                                )
+                            }
+                        }
+
+                        // Engine heat risk warning for bore-up bikes on long distance
+                        if (snapshot.playerHeatLoad > 0.72f) {
+                            Spacer(Modifier.height(5.dp))
                             Text(
-                                text = if (snapshot.betCoins > 0) {
-                                    "Total Menang: +${formatCoins(snapshot.opponentSetup.rewardCoinsWin + snapshot.betCoins * 2)}"
-                                } else {
-                                    snapshot.distance.hint
-                                },
+                                text = "⚠ Mesin rawan overheat! Tambah Radiator / Oli Racing / Kruk As di Bengkel.",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (snapshot.betCoins > 0) TachGreen else TextSecondary,
+                                color = RedlineCrimson,
+                                textAlign = TextAlign.Center,
                             )
                         }
 
@@ -763,7 +1142,7 @@ fun RaceScreen(
                         Button(
                             onClick = onBeginCountdown,
                             modifier = Modifier
-                                .height(46.dp)
+                                .height(48.dp)
                                 .testTag("begin_countdown_button"),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SodiumAmber,
@@ -777,17 +1156,18 @@ fun RaceScreen(
                                 text = "SIAP START!",
                                 fontWeight = FontWeight.Black,
                                 fontSize = 15.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
                             )
                         }
                     }
                 }
             }
 
-            // ── RESULT OVERLAY ──
+            // ── RESULT OVERLAY (Finished / False Start / Engine Blown / Rival False Start) ──
             val result = snapshot.result
             if (result != null && isEnd) {
                 val accentColor = when {
+                    result.engineBlown -> RedlineCrimson
                     result.falseStart -> RedlineCrimson
                     result.won -> TachGreen
                     else -> RedlineCrimson
@@ -797,7 +1177,7 @@ fun RaceScreen(
                     shape = RoundedCornerShape(22.dp),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .width(430.dp)
+                        .width(455.dp)
                         .border(2.dp, accentColor, RoundedCornerShape(22.dp)),
                 ) {
                     Column(
@@ -808,31 +1188,35 @@ fun RaceScreen(
                     ) {
                         Text(
                             text = when {
+                                result.engineBlown -> "MESIN JEBOL!"
                                 result.falseStart -> stringResource(R.string.label_false_start)
+                                result.opponentFalseStarted -> "LAWAN FALSE START!"
                                 result.won -> stringResource(R.string.label_win)
                                 else -> stringResource(R.string.label_lose)
                             },
-                            fontSize = 26.sp,
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.Black,
                             color = accentColor,
-                            letterSpacing = 1.sp,
+                            letterSpacing = 0.8.sp,
+                            textAlign = TextAlign.Center,
                         )
 
                         Text(
-                            text = "Jarak ${result.distance.label} • vs ${snapshot.opponentSetup.labelText}",
+                            text = "${result.distance.label} • ${result.weather.label} • vs ${snapshot.opponentSetup.labelText}",
                             fontSize = 11.sp,
                             color = TextSecondary,
                             fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
                         )
 
-                        if (result.isNewBestTime && !result.falseStart) {
+                        if (result.isNewBestTime && !result.falseStart && !result.engineBlown && !result.opponentFalseStarted) {
                             Surface(
                                 color = Color(0x33FFD54F),
                                 shape = RoundedCornerShape(99.dp),
                                 modifier = Modifier.padding(top = 6.dp),
                             ) {
                                 Text(
-                                    text = "REKOR BARU ${result.distance.label}!",
+                                    text = "REKOR & GHOST BARU ${result.distance.label}!",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Black,
                                     color = CoinGold,
@@ -843,105 +1227,307 @@ fun RaceScreen(
 
                         Spacer(Modifier.height(10.dp))
 
-                        if (result.falseStart) {
-                            Text(
-                                text = "Pakai tombol GEBER untuk naikin RPM pas lampu merah-kuning. Jangan tekan GAS sebelum hijau!",
-                                color = Color.White.copy(alpha = 0.9f),
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center,
-                            )
-                            if (result.betCoins > 0) {
+                        when {
+                            result.engineBlown -> {
+                                Text(
+                                    text = "Suhu mesin tembus batas maksimal dan jebol di tengah trek! Upgrade Radiator, Oli Racing, Kruk As, dan Klep di Bengkel supaya mesin kuat di jarak jauh.",
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                )
                                 Spacer(Modifier.height(8.dp))
-                                ResultStat(
-                                    "Taruhan Hangus",
-                                    "-${formatCoins(result.betCoins)} Koin",
-                                    RedlineCrimson,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                ) {
+                                    ResultStat("Suhu Akhir", "${snapshot.player.engineTempC.toInt()}°C", RedlineCrimson)
+                                    ResultStat("Hadiah Hiburan", "+${formatCoins(result.racePrizeCoins)}", CoinGold)
+                                    if (result.betCoins > 0) {
+                                        ResultStat("Taruhan Hangus", "-${formatCoins(result.betCoins)}", RedlineCrimson)
+                                    }
+                                }
                             }
-                        } else {
-                            val diffSign = if (result.timeDiffSec <= 0f) "-" else "+"
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                            ) {
-                                ResultStat("Waktumu", "${"%.3f".format(result.playerTimeSec)} dtk", Color.White)
-                                ResultStat("Lawan", "${"%.3f".format(result.opponentTimeSec)} dtk", TextSecondary)
-                                ResultStat(
-                                    "Selisih",
-                                    "$diffSign${"%.3f".format(abs(result.timeDiffSec))} dtk",
-                                    if (result.won) TachGreen else RedlineCrimson,
+                            result.falseStart -> {
+                                Text(
+                                    text = "Pakai tombol GEBER untuk naikin RPM pas lampu merah-kuning. Jangan tekan GAS sebelum lampu HIJAU menyala!",
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
                                 )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                            ) {
-                                ResultStat("Top Speed", "${result.maxSpeedKmh.toInt()} km/j", NitroCyan)
-                                ResultStat("Hadiah Balap", "+${formatCoins(result.racePrizeCoins)}", CoinGold)
                                 if (result.betCoins > 0) {
-                                    if (result.won) {
+                                    Spacer(Modifier.height(8.dp))
+                                    ResultStat(
+                                        "Taruhan Hangus",
+                                        "-${formatCoins(result.betCoins)} Koin",
+                                        RedlineCrimson,
+                                    )
+                                }
+                            }
+                            else -> {
+                                val diffSign = if (result.timeDiffSec <= 0f) "-" else "+"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                ) {
+                                    ResultStat("Waktumu", "${"%.3f".format(result.playerTimeSec)} dtk", Color.White)
+                                    if (result.reactionTimeSec != null) {
                                         ResultStat(
-                                            "Taruhan (2x)",
-                                            "+${formatCoins(result.betPayoutDelta)}",
-                                            TachGreen,
+                                            "Reaksi (RT)",
+                                            "${"%.3f".format(result.reactionTimeSec)} dtk",
+                                            if (result.reactionTimeSec < 0.25f) TachGreen else SodiumAmber,
                                         )
                                     } else {
-                                        ResultStat(
-                                            "Taruhan Kalah",
-                                            "-${formatCoins(result.betCoins)}",
-                                            RedlineCrimson,
-                                        )
+                                        ResultStat("Lawan", "${"%.3f".format(result.opponentTimeSec)} dtk", TextSecondary)
+                                    }
+                                    ResultStat(
+                                        "Selisih",
+                                        if (result.opponentFalseStarted) "MENANG WO" else "$diffSign${"%.3f".format(abs(result.timeDiffSec))} dtk",
+                                        if (result.won) TachGreen else RedlineCrimson,
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                ) {
+                                    ResultStat("Top Speed", "${result.maxSpeedKmh.toInt()} km/j", NitroCyan)
+                                    ResultStat("Hadiah Balap", "+${formatCoins(result.racePrizeCoins)}", CoinGold)
+                                    if (result.betCoins > 0) {
+                                        if (result.won) {
+                                            ResultStat(
+                                                "Taruhan (2x)",
+                                                "+${formatCoins(result.betPayoutDelta)}",
+                                                TachGreen,
+                                            )
+                                        } else {
+                                            ResultStat(
+                                                "Taruhan Kalah",
+                                                "-${formatCoins(result.betCoins)}",
+                                                RedlineCrimson,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = onBackToGarage,
+                        if (result.policeTriggeredAfterFinish) {
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                color = Color(0x33FF1744),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("result_garage_button"),
-                                shape = RoundedCornerShape(12.dp),
+                                    .fillMaxWidth()
+                                    .border(1.dp, RedlineCrimson, RoundedCornerShape(10.dp)),
                             ) {
-                                Text(
-                                    text = stringResource(R.string.btn_back_garage),
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(Icons.Default.LocalPolice, contentDescription = null, tint = Color(0xFFFF8AA0), modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "WASPADA! Sirene polisi terdengar mengejar di belakang!",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color(0xFFFFB4C2),
+                                    )
+                                }
                             }
+                        }
 
-                            Button(
-                                onClick = onRaceAgain,
-                                modifier = Modifier
-                                    .weight(1.2f)
-                                    .height(48.dp)
-                                    .testTag("result_retry_button"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = SodiumAmber,
-                                    contentColor = Color(0xFF1A1000),
-                                ),
-                                shape = RoundedCornerShape(12.dp),
+                        Spacer(Modifier.height(12.dp))
+
+                        if (result.policeTriggeredAfterFinish) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = stringResource(R.string.btn_race_again),
-                                    fontWeight = FontWeight.Black,
-                                )
+                                OutlinedButton(
+                                    onClick = onBackToGarage,
+                                    modifier = Modifier
+                                        .weight(0.8f)
+                                        .height(48.dp)
+                                        .testTag("result_garage_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text(
+                                        text = "LEWATI",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                Button(
+                                    onClick = onTriggerPoliceChase,
+                                    modifier = Modifier
+                                        .weight(1.4f)
+                                        .height(48.dp)
+                                        .testTag("start_police_chase_button"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = RedlineCrimson,
+                                        contentColor = Color.White,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Icon(Icons.Default.LocalPolice, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "KABUR DARI POLISI!",
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onBackToGarage,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("result_garage_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.btn_back_garage),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+
+                                Button(
+                                    onClick = onRaceAgain,
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .height(48.dp)
+                                        .testTag("result_retry_button"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SodiumAmber,
+                                        contentColor = Color(0xFF1A1000),
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = when (snapshot.mode) {
+                                            RaceMode.TOURNAMENT -> "KE BRACKET"
+                                            else -> stringResource(R.string.btn_race_again)
+                                        },
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WeatherChip(weather: WeatherCondition) {
+    val (icon, tint) = when (weather) {
+        WeatherCondition.CLEAR -> Icons.Default.WbSunny to SodiumAmber
+        WeatherCondition.RAIN -> Icons.Default.WaterDrop to NitroCyan
+        WeatherCondition.FOG -> Icons.Default.WbCloudy to Color(0xFFCBD5E1)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(Color(0x99090D16), RoundedCornerShape(8.dp))
+            .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+    ) {
+        Icon(icon, contentDescription = weather.label, tint = tint, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(
+            text = weather.label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = tint,
+        )
+    }
+}
+
+@Composable
+private fun EngineTempChip(tempC: Float) {
+    val tempInt = tempC.toInt()
+    val tint = when {
+        tempInt >= 120 -> RedlineCrimson
+        tempInt >= 105 -> SodiumAmber
+        else -> TachGreen
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(
+                color = if (tempInt >= 120) Color(0xCC4A0E1B) else Color(0x99090D16),
+                shape = RoundedCornerShape(8.dp),
+            )
+            .border(1.dp, tint.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+    ) {
+        Icon(Icons.Default.Thermostat, contentDescription = "Suhu Mesin", tint = tint, modifier = Modifier.size(13.dp))
+        Text(
+            text = "${tempInt}°C",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Black,
+            color = tint,
+        )
+    }
+}
+
+@Composable
+private fun PoliceChaseTopBar(
+    chase: PoliceChaseState,
+    modifier: Modifier = Modifier,
+) {
+    val flashRed = sin(chase.sirenPhase * 12f) >= 0f
+    val borderCol = if (flashRed) RedlineCrimson else Color(0xFF38BDF8)
+    val gapProgress = (chase.policeGapMeters / 10f).coerceIn(0f, 1f)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .background(Color(0xDD090D16), RoundedCornerShape(10.dp))
+            .border(1.5.dp, borderCol, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Icon(Icons.Default.LocalPolice, contentDescription = null, tint = borderCol, modifier = Modifier.size(18.dp))
+        Text(
+            text = "RAZIA POLISI!",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Black,
+            color = borderCol,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(8.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(Color(0xFF1E293B)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(gapProgress)
+                    .height(8.dp)
+                    .background(if (gapProgress > 0.45f) TachGreen else RedlineCrimson),
+            )
+        }
+        Text(
+            text = "Jarak ${"%.1f".format(chase.policeGapMeters.coerceAtLeast(0f))}m",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+        )
     }
 }
 

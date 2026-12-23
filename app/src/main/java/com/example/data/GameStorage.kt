@@ -4,6 +4,29 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class GhostFrame(
+    val t: Float,
+    val d: Float,
+    val wheelie: Float,
+    val gear: Int,
+)
+
+data class GhostRecording(
+    val bikeId: String,
+    val distanceKey: String,
+    val timeSec: Float,
+    val frames: List<GhostFrame>,
+)
+
+data class SavedTournamentState(
+    /** 0 = 16 Besar, 1 = 8 Besar, 2 = Semifinal, 3 = Final */
+    val roundIndex: Int = 0,
+    val activeRivalIds: List<String> = emptyList(),
+    val wonChampionships: Int = 0,
+    val isEliminated: Boolean = false,
+    val isChampion: Boolean = false,
+)
+
 data class SavedProgress(
     val coins: Int = 1500,
     val ownedBikeIds: Set<String> = setOf("beat_karbu"),
@@ -11,8 +34,21 @@ data class SavedProgress(
     val selectedDistanceKey: String = RaceDistance.M201.key,
     val selectedColorByBike: Map<String, Int> = emptyMap(),
     val upgradesByBike: Map<String, BikeUpgradeState> = emptyMap(),
+    val tuningByBike: Map<String, BikeTuning> = emptyMap(),
+    val customByBike: Map<String, BikeCustomization> = emptyMap(),
+    val unlockedWetTireBikes: Set<String> = emptySet(),
+    val equippedTireByBike: Map<String, TireCompound> = emptyMap(),
+    val weatherSelectionKey: String = WeatherSelection.RANDOM.key,
     /** Key format: "${bikeId}|${distanceKey}" -> best time in seconds */
     val bestTimesByBikeAndDistance: Map<String, Float> = emptyMap(),
+    /** Key format: "${bikeId}|${distanceKey}" -> best GhostRecording */
+    val ghostByBikeAndDistance: Map<String, GhostRecording> = emptyMap(),
+    /** Career progression: highest unlocked chapter (1..4) and cleared stage IDs */
+    val careerUnlockedChapter: Int = 1,
+    val careerClearedStageIds: Set<String> = emptySet(),
+    /** Tournament bracket save */
+    val tournamentWins: Int = 0,
+    val activeTournament: SavedTournamentState? = null,
     val wins: Int = 0,
     val losses: Int = 0,
     val muted: Boolean = false,
@@ -20,14 +56,42 @@ data class SavedProgress(
     val selectedDistance: RaceDistance
         get() = RaceDistance.fromKey(selectedDistanceKey)
 
+    val weatherSelection: WeatherSelection
+        get() = WeatherSelection.fromKey(weatherSelectionKey)
+
+    fun tuningOf(bikeId: String): BikeTuning = tuningByBike[bikeId] ?: BikeTuning.DEFAULT
+
+    fun customOf(bikeId: String): BikeCustomization = customByBike[bikeId] ?: BikeCustomization()
+
+    fun hasWetTire(bikeId: String): Boolean = bikeId in unlockedWetTireBikes
+
+    fun equippedTireOf(bikeId: String): TireCompound =
+        equippedTireByBike[bikeId]?.takeIf { it == TireCompound.DRY || hasWetTire(bikeId) } ?: TireCompound.DRY
+
     fun bestTimeFor(bikeId: String, distance: RaceDistance): Float? =
         bestTimesByBikeAndDistance[recordKey(bikeId, distance)]
 
-    fun withBestTime(bikeId: String, distance: RaceDistance, timeSec: Float): SavedProgress {
+    fun ghostFor(bikeId: String, distance: RaceDistance): GhostRecording? =
+        ghostByBikeAndDistance[recordKey(bikeId, distance)]
+
+    fun withBestTimeAndGhost(
+        bikeId: String,
+        distance: RaceDistance,
+        timeSec: Float,
+        frames: List<GhostFrame>,
+    ): SavedProgress {
         val key = recordKey(bikeId, distance)
         val prev = bestTimesByBikeAndDistance[key]
         return if (prev == null || timeSec < prev) {
-            copy(bestTimesByBikeAndDistance = bestTimesByBikeAndDistance + (key to timeSec))
+            val newGhosts = if (frames.size >= 3) {
+                ghostByBikeAndDistance + (key to GhostRecording(bikeId, distance.key, timeSec, frames))
+            } else {
+                ghostByBikeAndDistance
+            }
+            copy(
+                bestTimesByBikeAndDistance = bestTimesByBikeAndDistance + (key to timeSec),
+                ghostByBikeAndDistance = newGhosts,
+            )
         } else this
     }
 
@@ -50,22 +114,17 @@ class GameStorage(context: Context) {
             }
 
             val colors = mutableMapOf<String, Int>()
-            val colorsObj = json.optJSONObject("selectedColorByBike")
-            if (colorsObj != null) {
-                for (key in colorsObj.keys()) {
-                    colors[key] = colorsObj.optInt(key, 0)
-                }
+            json.optJSONObject("selectedColorByBike")?.let { obj ->
+                for (key in obj.keys()) colors[key] = obj.optInt(key, 0)
             }
 
             val upgrades = mutableMapOf<String, BikeUpgradeState>()
-            val upgradesObj = json.optJSONObject("upgradesByBike")
-            if (upgradesObj != null) {
-                for (bikeId in upgradesObj.keys()) {
-                    val bikeUp = upgradesObj.getJSONObject(bikeId)
+            json.optJSONObject("upgradesByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    val bikeUp = obj.getJSONObject(bikeId)
                     val tier = bikeUp.optInt("engineSpecTier", 0).coerceIn(0, 5)
                     val partsMap = mutableMapOf<String, Int>()
-                    val partsObj = bikeUp.optJSONObject("parts")
-                    if (partsObj != null) {
+                    bikeUp.optJSONObject("parts")?.let { partsObj ->
                         for (partKey in partsObj.keys()) {
                             partsMap[partKey] = partsObj.optInt(partKey, 1).coerceIn(1, 5)
                         }
@@ -74,27 +133,120 @@ class GameStorage(context: Context) {
                 }
             }
 
+            val tuning = mutableMapOf<String, BikeTuning>()
+            json.optJSONObject("tuningByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    val t = obj.optJSONObject(bikeId) ?: continue
+                    tuning[bikeId] = BikeTuning(
+                        rollerWeightG = t.optDouble("roller", 11.0).toFloat().coerceIn(7f, 15f),
+                        cvtSpringRpm = t.optInt("spring", 1200).coerceIn(1000, 2000),
+                        frontSprocket = t.optInt("front", 15).coerceIn(13, 17),
+                        rearSprocket = t.optInt("rear", 39).coerceIn(34, 46),
+                        tirePsi = t.optInt("psi", 29).coerceIn(22, 36),
+                        targetRpmLimit = t.optInt("rpmLimit", 13000).coerceIn(9000, 13000),
+                    )
+                }
+            }
+
+            val customs = mutableMapOf<String, BikeCustomization>()
+            json.optJSONObject("customByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    val c = obj.optJSONObject(bikeId) ?: continue
+                    customs[bikeId] = BikeCustomization(
+                        decal = DecalStyle.fromKey(c.optString("decal", "racing")),
+                        seatColor = SeatColorOption.fromKey(c.optString("seat", "black")),
+                        showMirrors = c.optBoolean("mirrors", true),
+                        rimOverride = RimOverride.fromKey(c.optString("rim", "default")),
+                        exhaustOverride = ExhaustModelOverride.fromKey(c.optString("exhaust", "default")),
+                    )
+                }
+            }
+
+            val wetUnlocked = mutableSetOf<String>()
+            json.optJSONArray("unlockedWetTireBikes")?.let { arr ->
+                for (i in 0 until arr.length()) wetUnlocked.add(arr.getString(i))
+            }
+
+            val equippedTire = mutableMapOf<String, TireCompound>()
+            json.optJSONObject("equippedTireByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    equippedTire[bikeId] = TireCompound.fromKey(obj.optString(bikeId, "dry"))
+                }
+            }
+
             val bestTimes = mutableMapOf<String, Float>()
             // Migrate legacy single-distance records to 201m
-            val legacyTimesObj = json.optJSONObject("bestTimesByBike")
-            if (legacyTimesObj != null) {
-                for (bikeId in legacyTimesObj.keys()) {
-                    val t = legacyTimesObj.optDouble(bikeId, -1.0).toFloat()
+            json.optJSONObject("bestTimesByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    val t = obj.optDouble(bikeId, -1.0).toFloat()
                     if (t > 0f) bestTimes[SavedProgress.recordKey(bikeId, RaceDistance.M201)] = t
                 }
             }
-            val newTimesObj = json.optJSONObject("bestTimesByBikeAndDistance")
-            if (newTimesObj != null) {
-                for (k in newTimesObj.keys()) {
-                    val t = newTimesObj.optDouble(k, -1.0).toFloat()
-                    if (t > 0f) bestTimes[k] = t
+            // Migrate existing 401m keys cleanly to 402m!
+            json.optJSONObject("bestTimesByBikeAndDistance")?.let { obj ->
+                for (k in obj.keys()) {
+                    val t = obj.optDouble(k, -1.0).toFloat()
+                    if (t > 0f) {
+                        val migratedKey = k.replace("|401m", "|402m")
+                        val existing = bestTimes[migratedKey]
+                        if (existing == null || t < existing) {
+                            bestTimes[migratedKey] = t
+                        }
+                    }
                 }
+            }
+
+            val ghosts = mutableMapOf<String, GhostRecording>()
+            json.optJSONObject("ghostByBikeAndDistance")?.let { obj ->
+                for (k in obj.keys()) {
+                    val gObj = obj.optJSONObject(k) ?: continue
+                    val bikeId = gObj.optString("bikeId", "")
+                    val distKey = RaceDistance.fromKey(gObj.optString("distanceKey", "201m")).key
+                    val timeSec = gObj.optDouble("timeSec", -1.0).toFloat()
+                    val arr = gObj.optJSONArray("frames") ?: continue
+                    val frames = mutableListOf<GhostFrame>()
+                    for (i in 0 until arr.length()) {
+                        val f = arr.optJSONObject(i) ?: continue
+                        frames.add(
+                            GhostFrame(
+                                t = f.optDouble("t", 0.0).toFloat(),
+                                d = f.optDouble("d", 0.0).toFloat(),
+                                wheelie = f.optDouble("w", 0.0).toFloat(),
+                                gear = f.optInt("g", 1),
+                            )
+                        )
+                    }
+                    if (timeSec > 0f && frames.size >= 3) {
+                        val mk = k.replace("|401m", "|402m")
+                        ghosts[mk] = GhostRecording(bikeId, distKey, timeSec, frames)
+                    }
+                }
+            }
+
+            val careerCleared = mutableSetOf<String>()
+            json.optJSONArray("careerClearedStageIds")?.let { arr ->
+                for (i in 0 until arr.length()) careerCleared.add(arr.getString(i))
+            }
+
+            val savedTour = json.optJSONObject("activeTournament")?.let { obj ->
+                val rivals = mutableListOf<String>()
+                obj.optJSONArray("rivals")?.let { arr ->
+                    for (i in 0 until arr.length()) rivals.add(arr.getString(i))
+                }
+                SavedTournamentState(
+                    roundIndex = obj.optInt("round", 0).coerceIn(0, 3),
+                    activeRivalIds = rivals,
+                    wonChampionships = obj.optInt("wonChamps", 0),
+                    isEliminated = obj.optBoolean("eliminated", false),
+                    isChampion = obj.optBoolean("champion", false),
+                )
             }
 
             val selectedId = json.optString("selectedBikeId", "beat_karbu").let {
                 if (it in owned) it else "beat_karbu"
             }
             val selectedDist = RaceDistance.fromKey(json.optString("selectedDistanceKey", RaceDistance.M201.key)).key
+            val weatherSel = WeatherSelection.fromKey(json.optString("weatherSelectionKey", WeatherSelection.RANDOM.key)).key
 
             SavedProgress(
                 coins = json.optInt("coins", 1500).coerceAtLeast(0),
@@ -103,7 +255,17 @@ class GameStorage(context: Context) {
                 selectedDistanceKey = selectedDist,
                 selectedColorByBike = colors,
                 upgradesByBike = upgrades,
+                tuningByBike = tuning,
+                customByBike = customs,
+                unlockedWetTireBikes = wetUnlocked,
+                equippedTireByBike = equippedTire,
+                weatherSelectionKey = weatherSel,
                 bestTimesByBikeAndDistance = bestTimes,
+                ghostByBikeAndDistance = ghosts,
+                careerUnlockedChapter = json.optInt("careerUnlockedChapter", 1).coerceIn(1, 4),
+                careerClearedStageIds = careerCleared,
+                tournamentWins = json.optInt("tournamentWins", 0).coerceAtLeast(0),
+                activeTournament = savedTour,
                 wins = json.optInt("wins", 0).coerceAtLeast(0),
                 losses = json.optInt("losses", 0).coerceAtLeast(0),
                 muted = json.optBoolean("muted", false),
@@ -116,32 +278,94 @@ class GameStorage(context: Context) {
         json.put("coins", progress.coins)
         json.put("selectedBikeId", progress.selectedBikeId)
         json.put("selectedDistanceKey", progress.selectedDistanceKey)
+        json.put("weatherSelectionKey", progress.weatherSelectionKey)
+        json.put("careerUnlockedChapter", progress.careerUnlockedChapter)
+        json.put("tournamentWins", progress.tournamentWins)
         json.put("wins", progress.wins)
         json.put("losses", progress.losses)
         json.put("muted", progress.muted)
 
-        val ownedArr = JSONArray()
-        progress.ownedBikeIds.forEach { ownedArr.put(it) }
-        json.put("ownedBikeIds", ownedArr)
+        json.put("ownedBikeIds", JSONArray().apply { progress.ownedBikeIds.forEach { put(it) } })
+        json.put("unlockedWetTireBikes", JSONArray().apply { progress.unlockedWetTireBikes.forEach { put(it) } })
+        json.put("careerClearedStageIds", JSONArray().apply { progress.careerClearedStageIds.forEach { put(it) } })
 
-        val colorsObj = JSONObject()
-        progress.selectedColorByBike.forEach { (k, v) -> colorsObj.put(k, v) }
-        json.put("selectedColorByBike", colorsObj)
+        json.put("selectedColorByBike", JSONObject().apply {
+            progress.selectedColorByBike.forEach { (k, v) -> put(k, v) }
+        })
 
-        val upgradesObj = JSONObject()
-        progress.upgradesByBike.forEach { (bikeId, up) ->
-            val bikeUp = JSONObject()
-            bikeUp.put("engineSpecTier", up.engineSpecTier)
-            val partsObj = JSONObject()
-            up.partLevels.forEach { (partKey, lvl) -> partsObj.put(partKey, lvl) }
-            bikeUp.put("parts", partsObj)
-            upgradesObj.put(bikeId, bikeUp)
+        json.put("equippedTireByBike", JSONObject().apply {
+            progress.equippedTireByBike.forEach { (k, v) -> put(k, v.key) }
+        })
+
+        json.put("upgradesByBike", JSONObject().apply {
+            progress.upgradesByBike.forEach { (bikeId, up) ->
+                put(bikeId, JSONObject().apply {
+                    put("engineSpecTier", up.engineSpecTier)
+                    put("parts", JSONObject().apply {
+                        up.partLevels.forEach { (pk, lvl) -> put(pk, lvl) }
+                    })
+                })
+            }
+        })
+
+        json.put("tuningByBike", JSONObject().apply {
+            progress.tuningByBike.forEach { (bikeId, t) ->
+                put(bikeId, JSONObject().apply {
+                    put("roller", t.rollerWeightG.toDouble())
+                    put("spring", t.cvtSpringRpm)
+                    put("front", t.frontSprocket)
+                    put("rear", t.rearSprocket)
+                    put("psi", t.tirePsi)
+                    put("rpmLimit", t.targetRpmLimit)
+                })
+            }
+        })
+
+        json.put("customByBike", JSONObject().apply {
+            progress.customByBike.forEach { (bikeId, c) ->
+                put(bikeId, JSONObject().apply {
+                    put("decal", c.decal.key)
+                    put("seat", c.seatColor.key)
+                    put("mirrors", c.showMirrors)
+                    put("rim", c.rimOverride.key)
+                    put("exhaust", c.exhaustOverride.key)
+                })
+            }
+        })
+
+        json.put("bestTimesByBikeAndDistance", JSONObject().apply {
+            progress.bestTimesByBikeAndDistance.forEach { (k, v) -> put(k, v.toDouble()) }
+        })
+
+        json.put("ghostByBikeAndDistance", JSONObject().apply {
+            progress.ghostByBikeAndDistance.forEach { (k, g) ->
+                put(k, JSONObject().apply {
+                    put("bikeId", g.bikeId)
+                    put("distanceKey", g.distanceKey)
+                    put("timeSec", g.timeSec.toDouble())
+                    put("frames", JSONArray().apply {
+                        g.frames.forEach { f ->
+                            put(JSONObject().apply {
+                                put("t", f.t.toDouble())
+                                put("d", f.d.toDouble())
+                                put("w", f.wheelie.toDouble())
+                                put("g", f.gear)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+
+        progress.activeTournament?.let { tour ->
+            json.put("activeTournament", JSONObject().apply {
+                put("round", tour.roundIndex)
+                put("wonChamps", tour.wonChampionships)
+                put("eliminated", tour.isEliminated)
+                put("champion", tour.isChampion)
+                put("rivals", JSONArray().apply { tour.activeRivalIds.forEach { put(it) } })
+            })
         }
-        json.put("upgradesByBike", upgradesObj)
-
-        val timesObj = JSONObject()
-        progress.bestTimesByBikeAndDistance.forEach { (k, v) -> timesObj.put(k, v.toDouble()) }
-        json.put("bestTimesByBikeAndDistance", timesObj)
 
         prefs.edit().putString(KEY_SAVE, json.toString()).apply()
     }

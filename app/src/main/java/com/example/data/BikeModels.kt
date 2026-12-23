@@ -11,10 +11,10 @@ enum class TransmissionType(val label: String, val isManual: Boolean) {
     MANUAL_KOPLING("Manual Kopling", true),
 }
 
-enum class WheelStyle {
-    SPOKE, // Jari-jari
-    CAST_5, // Palang 5
-    CAST_SPORT, // Palang sporty / Y-spoke
+enum class WheelStyle(val label: String) {
+    SPOKE("Jari-jari"),
+    CAST_5("Palang 5"),
+    CAST_SPORT("Racing"),
 }
 
 enum class BikeBodyStyle {
@@ -34,6 +34,7 @@ enum class BikeBodyStyle {
     VEGA_R,
     F1ZR,
     RX_KING,
+    NSR_150,
 }
 
 enum class RaceDistance(
@@ -56,10 +57,10 @@ enum class RaceDistance(
         skyTopHex = 0xFF060914,
         skyBottomHex = 0xFF1A2238,
     ),
-    M401(
-        key = "401m",
-        meters = 401f,
-        label = "401m",
+    M402(
+        key = "402m",
+        meters = 402f,
+        label = "402m",
         mapName = "Tol Ringroad",
         hint = "Seimbang antara start & top end",
         coinMultiplier = 2.15f,
@@ -81,7 +82,7 @@ enum class RaceDistance(
         meters = 1000f,
         label = "1km",
         mapName = "Jembatan Suramadu",
-        hint = "Gigi atas & nafas mesin panjang",
+        hint = "Gigi atas, suhu & nafas mesin",
         coinMultiplier = 4.45f,
         skyTopHex = 0xFF14091B,
         skyBottomHex = 0xFF2B1732,
@@ -91,15 +92,135 @@ enum class RaceDistance(
         meters = 2000f,
         label = "2km",
         mapName = "Jalur Pantura",
-        hint = "Full top speed & endurance malam",
+        hint = "Full top speed & rawan overheat!",
         coinMultiplier = 6.5f,
         skyTopHex = 0xFF081214,
         skyBottomHex = 0xFF182A2E,
     );
 
     companion object {
-        fun fromKey(key: String?): RaceDistance =
-            entries.firstOrNull { it.key == key } ?: M201
+        fun fromKey(key: String?): RaceDistance = when (key) {
+            "401m", "402m" -> M402
+            else -> entries.firstOrNull { it.key == key } ?: M201
+        }
+    }
+}
+
+enum class WeatherCondition(val key: String, val label: String) {
+    CLEAR("clear", "Cerah Malam"),
+    RAIN("rain", "Hujan"),
+    FOG("fog", "Kabut");
+
+    companion object {
+        fun fromKey(key: String?): WeatherCondition =
+            entries.firstOrNull { it.key == key } ?: CLEAR
+    }
+}
+
+enum class WeatherSelection(val key: String, val label: String) {
+    RANDOM("random", "Acak"),
+    CLEAR("clear", "Cerah"),
+    RAIN("rain", "Hujan"),
+    FOG("fog", "Kabut");
+
+    fun resolve(): WeatherCondition = when (this) {
+        RANDOM -> WeatherCondition.entries.random()
+        CLEAR -> WeatherCondition.CLEAR
+        RAIN -> WeatherCondition.RAIN
+        FOG -> WeatherCondition.FOG
+    }
+
+    companion object {
+        fun fromKey(key: String?): WeatherSelection =
+            entries.firstOrNull { it.key == key } ?: RANDOM
+    }
+}
+
+enum class TireCompound(val key: String, val label: String, val cost: Int) {
+    DRY("dry", "Ban Kering", 0),
+    WET("wet", "Ban Basah", 950);
+
+    companion object {
+        fun fromKey(key: String?): TireCompound =
+            entries.firstOrNull { it.key == key } ?: DRY
+    }
+}
+
+enum class DecalStyle(val key: String, val label: String) {
+    NONE("none", "Polos"),
+    RACING("racing", "Racing Line"),
+    FLAME("flame", "Api Malam"),
+    TRIBAL("tribal", "Tribal"),
+    NUMBER("number", "No. Start");
+
+    companion object {
+        fun fromKey(key: String?): DecalStyle =
+            entries.firstOrNull { it.key == key } ?: RACING
+    }
+}
+
+enum class SeatColorOption(val key: String, val label: String, val colorHex: Long) {
+    BLACK("black", "Hitam", 0xFF111827),
+    RED("red", "Merah", 0xFF991B1B),
+    BROWN("brown", "Coklat", 0xFF78350F),
+    BLUE("blue", "Biru", 0xFF1E3A8A),
+    GOLD("gold", "Emas", 0xFF92400E);
+
+    val color: Color get() = Color(colorHex)
+
+    companion object {
+        fun fromKey(key: String?): SeatColorOption =
+            entries.firstOrNull { it.key == key } ?: BLACK
+    }
+}
+
+enum class RimOverride(val key: String, val label: String) {
+    DEFAULT("default", "Standar"),
+    SPOKE("spoke", "Jari-jari"),
+    RACING("racing", "Racing");
+
+    companion object {
+        fun fromKey(key: String?): RimOverride =
+            entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+enum class ExhaustModelOverride(val key: String, val label: String) {
+    DEFAULT("default", "Standar"),
+    RACING("racing", "Racing"),
+    KOLONG("kolong", "Kolong"),
+    DUAL("dual", "Dual Tip");
+
+    companion object {
+        fun fromKey(key: String?): ExhaustModelOverride =
+            entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+data class BikeCustomization(
+    val decal: DecalStyle = DecalStyle.RACING,
+    val seatColor: SeatColorOption = SeatColorOption.BLACK,
+    val showMirrors: Boolean = true,
+    val rimOverride: RimOverride = RimOverride.DEFAULT,
+    val exhaustOverride: ExhaustModelOverride = ExhaustModelOverride.DEFAULT,
+)
+
+data class BikeTuning(
+    /** Matic: 7g (galak start) .. 15g (top speed) */
+    val rollerWeightG: Float = 11f,
+    /** Matic: 1000 .. 2000 RPM per CVT */
+    val cvtSpringRpm: Int = 1200,
+    /** Manual: 13 .. 17 front sprocket */
+    val frontSprocket: Int = 15,
+    /** Manual: 34 .. 46 rear sprocket */
+    val rearSprocket: Int = 39,
+    /** All bikes: 22 .. 36 PSI */
+    val tirePsi: Int = 29,
+    /** Custom RPM rev limiter cap (clamped to unlocked ECU/CDI limit) */
+    val targetRpmLimit: Int = 13000,
+) {
+    companion object {
+        val DEFAULT = BikeTuning()
     }
 }
 
@@ -113,13 +234,14 @@ enum class EngineSpec(
     val accelBonus: Float,
     val powerBonusHp: Float,
     val upgradeCost: Int,
+    val heatLoad: Float,
 ) {
-    STANDAR(0, "Standar", "Standar", 0f, 0f, 0f, 0f, 0f, 0),
-    BORE_UP_54(1, "Bore Up 54", "54", 54f, 2.5f, 6f, 0.13f, 2.4f, 450),
-    BORE_UP_58(2, "Bore Up 58", "58", 58f, 5.0f, 13f, 0.27f, 5.2f, 1100),
-    BORE_UP_62(3, "Bore Up 62", "62", 62f, 7.5f, 21f, 0.42f, 8.8f, 2200),
-    BORE_UP_66(4, "Bore Up 66", "66", 66f, 10.0f, 30f, 0.58f, 13.0f, 3900),
-    SPEK_DEWA(5, "Spek Dewa", "Spek Dewa", 70f, 13.0f, 40f, 0.78f, 18.0f, 6500);
+    STANDAR(0, "Standar", "Standar", 0f, 0f, 0f, 0f, 0f, 0, 0.0f),
+    BORE_UP_54(1, "Bore Up 54", "54", 54f, 2.5f, 6f, 0.13f, 2.4f, 450, 0.18f),
+    BORE_UP_58(2, "Bore Up 58", "58", 58f, 5.0f, 13f, 0.27f, 5.2f, 1100, 0.38f),
+    BORE_UP_62(3, "Bore Up 62", "62", 62f, 7.5f, 21f, 0.42f, 8.8f, 2200, 0.62f),
+    BORE_UP_66(4, "Bore Up 66", "66", 66f, 10.0f, 30f, 0.58f, 13.0f, 3900, 0.88f),
+    SPEK_DEWA(5, "Spek Dewa", "Spek Dewa", 70f, 13.0f, 40f, 0.78f, 18.0f, 6500, 1.15f);
 
     companion object {
         fun fromTier(tier: Int): EngineSpec =
@@ -135,17 +257,23 @@ enum class UpgradePart(
     val speedPerLevel: Float,
     val accelPerLevel: Float,
     val powerPerLevel: Float,
+    val heatProtectionPerLevel: Float = 0f,
     val manualOnly: Boolean = false,
     val maticOnly: Boolean = false,
+    val isSupportPart: Boolean = false,
 ) {
     PISTON("piston", "Piston", "Kompresi & tarikan atas makin galak", 160, 0.95f, 0.042f, 0.70f),
-    KLEP("klep", "Klep", "Aliran udara-bensin makin plong", 150, 0.85f, 0.036f, 0.60f),
+    KLEP("klep", "Klep", "Aliran plong & lebih tahan panas", 150, 0.85f, 0.036f, 0.60f, heatProtectionPerLevel = 0.055f),
     NOKEN_AS("noken_as", "Noken As", "Lift & durasi mantap di RPM tinggi", 170, 1.05f, 0.040f, 0.75f),
     KNALPOT("knalpot", "Knalpot", "Ubah knalpot jadi racing & titanium", 140, 0.75f, 0.034f, 0.55f),
     KARBU_ECU("karbu_ecu", "ECU / CDI", "Naikkan limit RPM +1.000 per level", 180, 1.00f, 0.045f, 0.85f),
     BAN("ban", "Ban", "Ban makin lebar + sidewall racing", 130, 0.30f, 0.052f, 0.20f),
     CVT("cvt", "CVT & Velg", "Akselerasi matic + ubah velg racing", 190, 0.85f, 0.062f, 0.65f, maticOnly = true),
-    GEAR_SET("gear_set", "Gear Set & Velg", "Rasio gigi rapat + ubah velg racing", 190, 1.15f, 0.060f, 0.70f, manualOnly = true);
+    GEAR_SET("gear_set", "Gear Set & Velg", "Rasio gigi rapat + ubah velg racing", 190, 1.15f, 0.060f, 0.70f, manualOnly = true),
+    // Supporting cooling & durability parts to prevent blown engine on high bore up!
+    RADIATOR("radiator", "Radiator / Pendingin", "Dinginkan mesin agar tidak overheat", 210, 0.15f, 0.01f, 0.15f, heatProtectionPerLevel = 0.105f, isSupportPart = true),
+    OLI_RACING("oli_racing", "Oli Racing", "Kurangi gesekan & panas bore up", 160, 0.20f, 0.018f, 0.20f, heatProtectionPerLevel = 0.080f, isSupportPart = true),
+    KRUK_AS("kruk_as", "Kruk As Racing", "Tahan kompresi tinggi anti jebol", 260, 0.55f, 0.032f, 0.50f, heatProtectionPerLevel = 0.095f, isSupportPart = true);
 
     fun titleFor(bike: BikeDefinition): String = when (this) {
         KARBU_ECU -> if (bike.isInjection) "ECU Racing" else "CDI Racing"
@@ -182,6 +310,7 @@ data class BikeDefinition(
     val isInjection: Boolean,
     val isTwoStroke: Boolean = false,
     val price: Int,
+    val isTournamentReward: Boolean = false,
     val bodyStyle: BikeBodyStyle,
     val wheelStyle: WheelStyle,
     val baseTopSpeedKmh: Float,
@@ -202,6 +331,7 @@ data class BikeVisualUpgrades(
     val exhaustLevel: Int = 1,
     val rimLevel: Int = 1,
     val tireLevel: Int = 1,
+    val custom: BikeCustomization = BikeCustomization(),
 )
 
 data class BikeUpgradeState(
@@ -213,42 +343,38 @@ data class BikeUpgradeState(
     fun levelOf(part: UpgradePart): Int = (partLevels[part.key] ?: 1).coerceIn(1, 5)
 
     /**
-     * Exact RPM rev limit controlled by ECU / CDI upgrade level:
+     * Exact RPM rev limit unlocked by ECU / CDI upgrade level:
      * Lv 1 = 9.000 RPM, Lv 2 = 10.000, Lv 3 = 11.000, Lv 4 = 12.000, Lv 5 = 13.000 RPM
      */
     fun rpmLimit(): Int = 8000 + levelOf(UpgradePart.KARBU_ECU) * 1000
 
-    /**
-     * Visual upgrades passed directly to BikeRenderer so parts visibly change on the bike!
-     */
-    fun visualUpgradesFor(bike: BikeDefinition): BikeVisualUpgrades {
+    fun visualUpgradesFor(
+        bike: BikeDefinition,
+        custom: BikeCustomization = BikeCustomization(),
+    ): BikeVisualUpgrades {
         val rimPart = if (bike.transmission.isManual) UpgradePart.GEAR_SET else UpgradePart.CVT
         return BikeVisualUpgrades(
             exhaustLevel = levelOf(UpgradePart.KNALPOT),
             rimLevel = levelOf(rimPart),
             tireLevel = levelOf(UpgradePart.BAN),
+            custom = custom,
         )
     }
 
-    /**
-     * Real piston bore diameter after bore up.
-     * If stock bore is smaller than spec piston (e.g. Beat 50mm -> 54/58/62/66/70), use spec piston.
-     * If stock bore is already bigger (e.g. Satria FU 62mm, PCX 60mm), add progressive offset so CC always climbs!
-     */
     fun effectiveBoreMm(bike: BikeDefinition): Float {
         if (engineSpec == EngineSpec.STANDAR) return bike.stockBoreMm
         return max(engineSpec.targetPistonMm, bike.stockBoreMm + engineSpec.boreStepOffsetMm)
     }
 
-    /** Exact cylinder displacement from π/4 × bore² × stroke / 1000 */
     fun effectiveCc(bike: BikeDefinition): Int {
         val bore = effectiveBoreMm(bike).toDouble()
         val stroke = bike.strokeMm.toDouble()
         return ((PI / 4.0) * bore * bore * stroke / 1000.0).roundToInt()
     }
 
+    /** Preserves "XX Free" naming for existing maxed bikes. */
     fun isAllPartsMaxedFor(bike: BikeDefinition): Boolean =
-        BikeCatalog.partsFor(bike).all { levelOf(it) >= 5 }
+        BikeCatalog.partsFor(bike).filter { !it.isSupportPart }.all { levelOf(it) >= 5 }
 
     fun displaySpecLabel(bike: BikeDefinition): String {
         val allMaxed = isAllPartsMaxedFor(bike)
@@ -273,23 +399,26 @@ data class ComputedBikeStats(
     val effectiveCc: Int,
     val effectiveBoreMm: Float,
     val rpmLimit: Int,
+    val unlockedRpmLimit: Int,
     val topSpeedKmh: Float,
     val accelRating: Float,
     val powerHp: Float,
     val gripBonus: Float,
     val shiftWindowBonus: Float,
+    val heatProtection: Float,
+    val heatRiskLabel: String,
     val estimated201mSec: Float,
 )
 
 object BikeCatalog {
-    // All 16 Indonesian motorcycles with real-world bore x stroke, CC, HP, and realistic stock top speed!
+    // Original 16 bikes preserved + 1 exclusive Tournament Champion reward bike (NSR 150 SP)!
     val allBikes: List<BikeDefinition> = listOf(
         BikeDefinition(
             id = "beat_karbu",
             name = "Honda Beat Karbu",
             shortName = "Beat Karbu",
             stockBoreMm = 50.0f,
-            strokeMm = 55.0f, // 108cc -> ~110cc class; 54mm=126cc, 58mm=145cc!
+            strokeMm = 55.0f,
             transmission = TransmissionType.MATIC,
             isInjection = false,
             price = 0,
@@ -312,7 +441,7 @@ object BikeCatalog {
             name = "Yamaha Mio Karbu",
             shortName = "Mio Karbu",
             stockBoreMm = 50.0f,
-            strokeMm = 57.9f, // 113.7cc
+            strokeMm = 57.9f,
             transmission = TransmissionType.MATIC,
             isInjection = false,
             price = 850,
@@ -335,7 +464,7 @@ object BikeCatalog {
             name = "Yamaha Vega R",
             shortName = "Vega R",
             stockBoreMm = 51.0f,
-            strokeMm = 54.0f, // 110.3cc
+            strokeMm = 54.0f,
             transmission = TransmissionType.BEBEK_MANUAL,
             isInjection = false,
             price = 1050,
@@ -358,7 +487,7 @@ object BikeCatalog {
             name = "Honda Supra X 125 KPH",
             shortName = "Supra KPH",
             stockBoreMm = 52.4f,
-            strokeMm = 57.9f, // 124.8cc
+            strokeMm = 57.9f,
             transmission = TransmissionType.BEBEK_MANUAL,
             isInjection = false,
             price = 1200,
@@ -381,7 +510,7 @@ object BikeCatalog {
             name = "Yamaha Jupiter Z",
             shortName = "Jupiter Z",
             stockBoreMm = 51.0f,
-            strokeMm = 54.0f, // 110.3cc
+            strokeMm = 54.0f,
             transmission = TransmissionType.BEBEK_MANUAL,
             isInjection = false,
             price = 1450,
@@ -404,7 +533,7 @@ object BikeCatalog {
             name = "Yamaha Mio J",
             shortName = "Mio J",
             stockBoreMm = 50.0f,
-            strokeMm = 57.9f, // 113.7cc
+            strokeMm = 57.9f,
             transmission = TransmissionType.MATIC,
             isInjection = true,
             price = 1700,
@@ -427,7 +556,7 @@ object BikeCatalog {
             name = "Suzuki Satria FU",
             shortName = "Satria FU",
             stockBoreMm = 62.0f,
-            strokeMm = 48.8f, // 147.3cc
+            strokeMm = 48.8f,
             transmission = TransmissionType.BEBEK_MANUAL,
             isInjection = false,
             price = 2800,
@@ -450,7 +579,7 @@ object BikeCatalog {
             name = "Honda Beat Deluxe",
             shortName = "Beat Deluxe",
             stockBoreMm = 47.0f,
-            strokeMm = 63.1f, // 109.5cc
+            strokeMm = 63.1f,
             transmission = TransmissionType.MATIC,
             isInjection = true,
             price = 3600,
@@ -473,7 +602,7 @@ object BikeCatalog {
             name = "Yamaha F1ZR",
             shortName = "F1ZR",
             stockBoreMm = 52.0f,
-            strokeMm = 52.0f, // 110.4cc 2-tak
+            strokeMm = 52.0f,
             transmission = TransmissionType.BEBEK_MANUAL,
             isInjection = false,
             isTwoStroke = true,
@@ -497,7 +626,7 @@ object BikeCatalog {
             name = "Yamaha MX King",
             shortName = "MX King",
             stockBoreMm = 57.0f,
-            strokeMm = 58.7f, // 149.7cc
+            strokeMm = 58.7f,
             transmission = TransmissionType.MANUAL_KOPLING,
             isInjection = true,
             price = 5200,
@@ -520,7 +649,7 @@ object BikeCatalog {
             name = "Honda Vario LED Old",
             shortName = "Vario LED Old",
             stockBoreMm = 52.4f,
-            strokeMm = 57.9f, // 124.8cc
+            strokeMm = 57.9f,
             transmission = TransmissionType.MATIC,
             isInjection = true,
             price = 6800,
@@ -543,7 +672,7 @@ object BikeCatalog {
             name = "Honda Vario Gen 2",
             shortName = "Vario Gen 2",
             stockBoreMm = 57.3f,
-            strokeMm = 57.9f, // 149.3cc
+            strokeMm = 57.9f,
             transmission = TransmissionType.MATIC,
             isInjection = true,
             price = 8900,
@@ -566,7 +695,7 @@ object BikeCatalog {
             name = "Yamaha Aerox",
             shortName = "Aerox",
             stockBoreMm = 58.0f,
-            strokeMm = 58.7f, // 155.1cc
+            strokeMm = 58.7f,
             transmission = TransmissionType.MATIC,
             isInjection = true,
             price = 9800,
@@ -589,7 +718,7 @@ object BikeCatalog {
             name = "Yamaha NMAX",
             shortName = "NMAX",
             stockBoreMm = 58.0f,
-            strokeMm = 58.7f, // 155.1cc
+            strokeMm = 58.7f,
             transmission = TransmissionType.MATIC,
             isInjection = true,
             price = 11400,
@@ -612,7 +741,7 @@ object BikeCatalog {
             name = "Honda PCX",
             shortName = "Honda PCX",
             stockBoreMm = 60.0f,
-            strokeMm = 55.5f, // 156.9cc
+            strokeMm = 55.5f,
             transmission = TransmissionType.MATIC,
             isInjection = true,
             price = 12500,
@@ -635,7 +764,7 @@ object BikeCatalog {
             name = "Yamaha RX King",
             shortName = "RX King",
             stockBoreMm = 58.0f,
-            strokeMm = 51.0f, // 134.7cc (~135cc 2-tak!)
+            strokeMm = 51.0f,
             transmission = TransmissionType.MANUAL_KOPLING,
             isInjection = false,
             isTwoStroke = true,
@@ -654,7 +783,36 @@ object BikeCatalog {
                 BikeColorOption("Hijau Botol", 0xFF0F766E, 0xFFE2E8F0),
             ),
         ),
+        // Exclusive Rare Bike Reward for winning 16-Player Knockout Tournament!
+        BikeDefinition(
+            id = "nsr_150",
+            name = "Honda NSR 150 SP",
+            shortName = "NSR 150 SP",
+            stockBoreMm = 59.0f,
+            strokeMm = 54.5f, // 149cc 2-stroke legend!
+            transmission = TransmissionType.MANUAL_KOPLING,
+            isInjection = false,
+            isTwoStroke = true,
+            price = 0,
+            isTournamentReward = true,
+            bodyStyle = BikeBodyStyle.NSR_150,
+            wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 152f,
+            baseAccel = 1.78f,
+            basePowerHp = 26.5f,
+            baseWeightKg = 112f,
+            tagline = "Motor LANGKA hadiah juara Turnamen! Fairing 2-tak buas.",
+            palette = listOf(
+                BikeColorOption("Repsol", 0xFFF97316, 0xFFDC2626),
+                BikeColorOption("Rothmans", 0xFF1E3A8A, 0xFFF8FAFC),
+                BikeColorOption("Hitam Emas", 0xFF111827, 0xFFFACC15),
+                BikeColorOption("Hijau Neon", 0xFF16A34A, 0xFFE2E8F0),
+            ),
+        ),
     )
+
+    val purchasableOrStandardBikes: List<BikeDefinition>
+        get() = allBikes.filter { !it.isTournamentReward }
 
     val opponentRandomColors: List<BikeColorOption> = listOf(
         BikeColorOption("Merah", 0xFFEF4444, 0xFFF8FAFC),
@@ -680,18 +838,24 @@ object BikeCatalog {
             }
         }
 
-    fun computeStats(bike: BikeDefinition, upgrades: BikeUpgradeState): ComputedBikeStats {
+    fun computeStats(
+        bike: BikeDefinition,
+        upgrades: BikeUpgradeState,
+        tuning: BikeTuning = BikeTuning.DEFAULT,
+    ): ComputedBikeStats {
         val spec = upgrades.engineSpec
         val effectiveCc = upgrades.effectiveCc(bike)
         val effectiveBore = upgrades.effectiveBoreMm(bike)
-        val rpmLimit = upgrades.rpmLimit()
-        val ecuExtraLevels = upgrades.levelOf(UpgradePart.KARBU_ECU) - 1
+        val unlockedRpm = upgrades.rpmLimit()
+        val effectiveRpm = tuning.targetRpmLimit.coerceIn(9000, unlockedRpm)
+        val ecuExtraLevels = ((effectiveRpm - 9000) / 1000f).coerceAtLeast(0f)
 
         var topSpeed = bike.baseTopSpeedKmh + spec.speedBonusKmh + (ecuExtraLevels * 1.4f)
         var accel = bike.baseAccel + spec.accelBonus
         var power = bike.basePowerHp + spec.powerBonusHp
         var gripBonus = 0f
         var shiftWindowBonus = 0f
+        var heatProtection = 0f
 
         for (part in partsFor(bike)) {
             val extra = upgrades.levelOf(part) - 1
@@ -699,6 +863,7 @@ object BikeCatalog {
                 topSpeed += extra * part.speedPerLevel
                 accel += extra * part.accelPerLevel
                 power += extra * part.powerPerLevel
+                heatProtection += extra * part.heatProtectionPerLevel
                 if (part == UpgradePart.BAN) gripBonus += extra * 0.055f
                 if (part == UpgradePart.CVT || part == UpgradePart.GEAR_SET) {
                     shiftWindowBonus += extra * 0.015f
@@ -706,23 +871,61 @@ object BikeCatalog {
             }
         }
 
-        // Realistic ceiling per bike class
-        topSpeed = topSpeed.coerceAtMost(bike.baseTopSpeedKmh + 70f)
+        // Apply player's own workshop tuning!
+        if (!bike.transmission.isManual) {
+            // Roller weight: lighter (7g) = sharper launch accel, slightly lower top speed; heavier (15g) = opposite
+            val rollerDelta = (11f - tuning.rollerWeightG.coerceIn(7f, 15f)) / 4f // +1 (light) .. -1 (heavy)
+            accel *= (1f + rollerDelta * 0.13f)
+            topSpeed += (-rollerDelta) * 5.5f
+
+            // CVT Spring (1000..2000 RPM): stiffer = punchier mid/launch, tiny top-end tax
+            val springNorm = (tuning.cvtSpringRpm.coerceIn(1000, 2000) - 1200) / 800f
+            accel *= (1f + springNorm * 0.07f)
+            topSpeed -= springNorm * 2.0f
+        } else {
+            // Sprocket gear ratio (rear / front): stock 39/15 = 2.60
+            val front = tuning.frontSprocket.coerceIn(13, 17).toFloat()
+            val rear = tuning.rearSprocket.coerceIn(34, 46).toFloat()
+            val ratioDelta = ((rear / front) - 2.60f).coerceIn(-0.85f, 0.95f)
+            accel *= (1f + ratioDelta * 0.22f)
+            topSpeed -= ratioDelta * 11.5f
+        }
+
+        // Tire PSI (22..36): lower = better launch grip, slight rolling resistance
+        val psiDelta = (29 - tuning.tirePsi.coerceIn(22, 36)) / 7f // +1 soft .. -1 hard
+        gripBonus += psiDelta * 0.075f
+        topSpeed -= psiDelta * 2.2f
+
+        topSpeed = topSpeed.coerceIn(85f, bike.baseTopSpeedKmh + 82f)
+        accel = accel.coerceAtLeast(0.85f)
+        heatProtection = heatProtection.coerceIn(0f, 1.15f)
+
+        val heatMargin = heatProtection - spec.heatLoad
+        val heatRiskLabel = when {
+            spec.tier == 0 -> "Sangat Aman"
+            heatMargin >= 0.05f -> "Aman"
+            heatMargin >= -0.22f -> "Waspada"
+            heatMargin >= -0.50f -> "Panas!"
+            else -> "RAWAN JEBOL!"
+        }
 
         val transFactor = if (bike.transmission.isManual) 0.96f else 1.0f
-        val avgSpeedMs = (topSpeed / 3.6f) * (0.56f + (accel.coerceAtMost(3.1f) * 0.052f))
+        val avgSpeedMs = (topSpeed / 3.6f) * (0.56f + (accel.coerceAtMost(3.2f) * 0.052f))
         val est201 = (201f / avgSpeedMs.coerceAtLeast(15f)) * transFactor
 
         return ComputedBikeStats(
             effectiveCc = effectiveCc,
             effectiveBoreMm = effectiveBore,
-            rpmLimit = rpmLimit,
+            rpmLimit = effectiveRpm,
+            unlockedRpmLimit = unlockedRpm,
             topSpeedKmh = topSpeed,
             accelRating = accel,
             powerHp = power,
-            gripBonus = gripBonus,
+            gripBonus = gripBonus.coerceAtLeast(-0.04f),
             shiftWindowBonus = shiftWindowBonus,
-            estimated201mSec = est201.coerceIn(5.8f, 15.8f),
+            heatProtection = heatProtection,
+            heatRiskLabel = heatRiskLabel,
+            estimated201mSec = est201.coerceIn(5.4f, 15.8f),
         )
     }
 }

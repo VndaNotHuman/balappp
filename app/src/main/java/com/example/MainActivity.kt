@@ -14,8 +14,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.RacePhase
 import com.example.ui.AppScreen
 import com.example.ui.GameViewModel
+import com.example.ui.screens.CareerScreen
 import com.example.ui.screens.GarageScreen
 import com.example.ui.screens.RaceScreen
+import com.example.ui.screens.TournamentScreen
 import com.example.ui.screens.WorkshopScreen
 import com.example.ui.theme.MyApplicationTheme
 
@@ -38,10 +40,13 @@ class MainActivity : ComponentActivity() {
                         onBikePageChanged = viewModel::setBrowsingBikeIndex,
                         onSelectColor = viewModel::selectBikeColor,
                         onSelectDistance = viewModel::selectDistance,
+                        onSelectWeather = viewModel::selectWeather,
                         onRedeemCode = viewModel::redeemSecretCode,
                         onBuyOrEquip = viewModel::buyOrEquipBrowsingBike,
                         onOpenWorkshop = viewModel::openWorkshop,
-                        onStartRace = { viewModel.startNewRace() },
+                        onOpenCareer = viewModel::openCareer,
+                        onOpenTournament = viewModel::openTournament,
+                        onStartRace = { mode -> viewModel.startNewRace(mode = mode) },
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
                     )
@@ -51,15 +56,33 @@ class MainActivity : ComponentActivity() {
                         onBack = viewModel::goBackToGarage,
                         onUpgradeEngineSpec = viewModel::upgradeEngineSpec,
                         onUpgradePart = viewModel::upgradePart,
-                        onStartRace = { viewModel.startNewRace(uiState.browsingBike.id) },
+                        onUpdateTuning = viewModel::updateBikeTuning,
+                        onResetTuning = viewModel::resetBikeTuning,
+                        onUpdateCustom = viewModel::updateBikeCustomization,
+                        onSelectTireCompound = viewModel::buyOrSelectTireCompound,
+                        onStartRace = { viewModel.startNewRace(forBikeId = uiState.browsingBike.id) },
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
+                    )
+
+                    AppScreen.CAREER -> CareerScreen(
+                        uiState = uiState,
+                        onBack = viewModel::goBackToGarage,
+                        onStartStage = viewModel::startCareerStage,
+                    )
+
+                    AppScreen.TOURNAMENT -> TournamentScreen(
+                        uiState = uiState,
+                        onBack = viewModel::goBackToGarage,
+                        onPlayMatch = viewModel::startTournamentMatch,
+                        onNewTournament = viewModel::resetTournament,
                     )
 
                     AppScreen.RACE -> RaceScreen(
                         snapshot = raceSnapshot,
                         playerCoins = uiState.progress.coins,
                         muted = uiState.progress.muted,
+                        weatherSelection = uiState.progress.weatherSelection,
                         bestTimeForDistance = uiState.progress.bestTimeFor(
                             raceSnapshot.playerBike.id,
                             raceSnapshot.distance,
@@ -67,6 +90,7 @@ class MainActivity : ComponentActivity() {
                         onScreenActiveChanged = viewModel::onRaceScreenActive,
                         onStepFrame = viewModel::stepRaceFrame,
                         onSelectDistance = viewModel::selectDistance,
+                        onSelectWeather = viewModel::selectWeather,
                         onSelectBet = viewModel::setRaceBet,
                         onBeginCountdown = viewModel::beginCountdown,
                         onGasHeldChanged = viewModel::setGasHeld,
@@ -74,7 +98,9 @@ class MainActivity : ComponentActivity() {
                         onClutchHeldChanged = viewModel::setClutchHeld,
                         onShiftGear = viewModel::shiftGear,
                         onActivateNitro = viewModel::activateNitro,
-                        onRaceAgain = { viewModel.startNewRace(raceSnapshot.playerBike.id) },
+                        onTriggerPoliceChase = viewModel::triggerPoliceChaseIfPending,
+                        onSwitchPoliceLane = viewModel::switchPoliceLane,
+                        onRaceAgain = viewModel::raceAgainFromCurrentSnapshot,
                         onBackToGarage = viewModel::goBackToGarage,
                         onToggleMute = viewModel::toggleMute,
                     )
@@ -101,9 +127,30 @@ class MainActivity : ComponentActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (viewModel.uiState.value.screen == AppScreen.RACE && event?.repeatCount == 0) {
             val phase = viewModel.raceSnapshot.value.phase
-            val isCountdown = phase == RacePhase.COUNTDOWN_RED ||
+            val isCountdown = phase == RacePhase.COUNTDOWN_PRE ||
+                phase == RacePhase.COUNTDOWN_RED ||
                 phase == RacePhase.COUNTDOWN_YELLOW_1 ||
                 phase == RacePhase.COUNTDOWN_YELLOW_2
+
+            if (phase == RacePhase.POLICE_CHASE) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_W,
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        viewModel.switchPoliceLane(0)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_S,
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        viewModel.switchPoliceLane(1)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_SPACE,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        viewModel.setGasHeld(true)
+                        return true
+                    }
+                }
+            }
 
             when (keyCode) {
                 KeyEvent.KEYCODE_G,
@@ -147,6 +194,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
         if (viewModel.uiState.value.screen == AppScreen.RACE) {
+            val phase = viewModel.raceSnapshot.value.phase
             when (keyCode) {
                 KeyEvent.KEYCODE_G,
                 KeyEvent.KEYCODE_F,
@@ -160,10 +208,15 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
                 KeyEvent.KEYCODE_SPACE,
-                KeyEvent.KEYCODE_W,
-                KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     viewModel.setGasHeld(false)
+                    return true
+                }
+                KeyEvent.KEYCODE_W,
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (phase != RacePhase.POLICE_CHASE) {
+                        viewModel.setGasHeld(false)
+                    }
                     return true
                 }
             }
