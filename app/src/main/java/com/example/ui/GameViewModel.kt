@@ -8,6 +8,7 @@ import com.example.data.BikeDefinition
 import com.example.data.BikeUpgradeState
 import com.example.data.EngineSpec
 import com.example.data.GameStorage
+import com.example.data.RaceDistance
 import com.example.data.SavedProgress
 import com.example.data.UpgradePart
 import com.example.game.RaceEngine
@@ -36,6 +37,9 @@ data class MainUiState(
 
     val selectedBike: BikeDefinition
         get() = BikeCatalog.byId(progress.selectedBikeId)
+
+    val selectedDistance: RaceDistance
+        get() = progress.selectedDistance
 
     fun isOwned(bikeId: String): Boolean = bikeId in progress.ownedBikeIds
 
@@ -82,7 +86,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             playerBike = BikeCatalog.byId(initialProgress.selectedBikeId),
             playerColor = _uiState.value.colorOf(BikeCatalog.byId(initialProgress.selectedBikeId)),
             playerUpgrades = _uiState.value.upgradesOf(initialProgress.selectedBikeId),
-            bestTimeForBike = initialProgress.bestTimesByBike[initialProgress.selectedBikeId],
+            distance = initialProgress.selectedDistance,
+            bestTimeForBikeAndDist = initialProgress.bestTimeFor(
+                initialProgress.selectedBikeId,
+                initialProgress.selectedDistance,
+            ),
         )
     )
     val raceSnapshot: StateFlow<RaceSnapshot> = _raceSnapshot.asStateFlow()
@@ -94,6 +102,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearNotice() {
         _uiState.update { it.copy(noticeMessage = null) }
+    }
+
+    fun selectDistance(distance: RaceDistance) {
+        _uiState.update { state ->
+            val updated = state.progress.copy(selectedDistanceKey = distance.key)
+            storage.save(updated)
+            state.copy(progress = updated)
+        }
+        // If currently on pre-race INTRO banner, refresh opponent & rewards for this distance!
+        if (_uiState.value.screen == AppScreen.RACE) {
+            val bike = _raceSnapshot.value.playerBike
+            val state = _uiState.value
+            _raceSnapshot.value = raceEngine.newRaceSnapshot(
+                playerBike = bike,
+                playerColor = state.colorOf(bike),
+                playerUpgrades = state.upgradesOf(bike.id),
+                distance = distance,
+                bestTimeForBikeAndDist = state.progress.bestTimeFor(bike.id, distance),
+            )
+        }
     }
 
     fun toggleMute() {
@@ -190,7 +218,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 progress = updatedProgress,
-                noticeMessage = "Mesin naik ke ${nextSpec.displayName}!",
+                noticeMessage = "Mesin naik ke ${updatedUp.displaySpecLabel(BikeCatalog.byId(bikeId))}!",
             )
         }
     }
@@ -230,13 +258,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val bike = BikeCatalog.byId(targetId)
         val color = state.colorOf(bike)
         val upgrades = state.upgradesOf(bike.id)
-        val bestTime = state.progress.bestTimesByBike[bike.id]
+        val distance = state.selectedDistance
+        val bestTime = state.progress.bestTimeFor(bike.id, distance)
 
         val updatedProgress = if (state.progress.selectedBikeId != bike.id) {
             state.progress.copy(selectedBikeId = bike.id).also { storage.save(it) }
         } else state.progress
 
-        _raceSnapshot.value = raceEngine.newRaceSnapshot(bike, color, upgrades, bestTime)
+        _raceSnapshot.value = raceEngine.newRaceSnapshot(bike, color, upgrades, distance, bestTime)
         _uiState.update {
             it.copy(
                 screen = AppScreen.RACE,
@@ -247,16 +276,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun goBackToGarage() {
+        soundEngine.stopEngineLoop()
         _uiState.update { it.copy(screen = AppScreen.GARAGE, noticeMessage = null) }
     }
 
-    // Race Engine controls
+    // Audio lifecycle helpers
+    fun onRaceScreenActive(active: Boolean) {
+        if (active) {
+            soundEngine.startEngineLoop()
+        } else {
+            soundEngine.stopEngineLoop()
+        }
+    }
+
+    fun onAppPaused() {
+        soundEngine.stopEngineLoop()
+    }
+
+    fun onAppResumed() {
+        if (_uiState.value.screen == AppScreen.RACE) {
+            soundEngine.startEngineLoop()
+        }
+    }
+
+    // Race controls
     fun beginCountdown() {
+        soundEngine.startEngineLoop()
         _raceSnapshot.update { raceEngine.startCountdown(it) }
     }
 
     fun setGasHeld(held: Boolean) {
         _raceSnapshot.update { raceEngine.setGasHeld(held, it) }
+    }
+
+    fun setGeberHeld(held: Boolean) {
+        _raceSnapshot.update { raceEngine.setGeberHeld(held, it) }
+    }
+
+    fun setClutchHeld(held: Boolean) {
+        _raceSnapshot.update { raceEngine.setClutchHeld(held, it) }
     }
 
     fun shiftGear() {
@@ -273,22 +331,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun handleRaceCompleted(result: RaceResult, racedBike: BikeDefinition) {
         _uiState.update { state ->
-            val oldBest = state.progress.bestTimesByBike[racedBike.id]
-            val newBestMap = if (!result.falseStart && (oldBest == null || result.playerTimeSec < oldBest)) {
-                state.progress.bestTimesByBike + (racedBike.id to result.playerTimeSec)
-            } else {
-                state.progress.bestTimesByBike
-            }
-
-            val updated = state.progress.copy(
+            var updated = state.progress.copy(
                 coins = state.progress.coins + result.coinsEarned,
                 wins = state.progress.wins + if (result.won) 1 else 0,
                 losses = state.progress.losses + if (!result.won) 1 else 0,
-                bestTimesByBike = newBestMap,
             )
+            if (!result.falseStart) {
+                updated = updated.withBestTime(racedBike.id, result.distance, result.playerTimeSec)
+            }
             storage.save(updated)
             state.copy(progress = updated)
         }
+    }
+
+    override fun onCleared() {
+        soundEngine.stopEngineLoop()
+        super.onCleared()
     }
 }
 

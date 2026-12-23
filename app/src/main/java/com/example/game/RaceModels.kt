@@ -4,8 +4,7 @@ import com.example.data.BikeColorOption
 import com.example.data.BikeDefinition
 import com.example.data.BikeUpgradeState
 import com.example.data.ComputedBikeStats
-
-const val RACE_DISTANCE_METERS = 201f
+import com.example.data.RaceDistance
 
 enum class RacePhase {
     INTRO,
@@ -38,8 +37,8 @@ enum class ParticleType {
 }
 
 data class RaceParticle(
-    val x: Float, // world meters relative to start
-    val y: Float, // vertical offset in bike-scale pixels above ground
+    val x: Float,
+    val y: Float,
     val vx: Float,
     val vy: Float,
     val size: Float,
@@ -54,19 +53,26 @@ data class OpponentSetup(
     val color: BikeColorOption,
     val upgrades: BikeUpgradeState,
     val stats: ComputedBikeStats,
-    val skillMultiplier: Float, // 0.90..1.08 for fair variety
+    val skillMultiplier: Float,
+    val launchDelaySec: Float,
+    val launchBonus: Float,
+    val shiftAccuracy: Float, // probability AI hits green zone shift
+    val nitroTriggerFraction: Float, // 0..1 of race distance where AI fires nitro
     val rewardCoinsWin: Int,
     val rewardCoinsLose: Int,
 ) {
+    val specLabel: String
+        get() = upgrades.displaySpecLabel(bike)
+
     val labelText: String
-        get() = "${bike.shortName}, ${upgrades.engineSpec.displayName}"
+        get() = "${bike.shortName} (${bike.ccLabel}) • $specLabel"
 }
 
 data class RacerState(
     val distanceM: Float = 0f,
     val speedMs: Float = 0f,
-    val rpmNormalized: Float = 0.14f, // 0..1
-    val gear: Int = 1, // 1..5 for manual
+    val rpmNormalized: Float = 0.14f,
+    val gear: Int = 1,
     val wheelAngleRad: Float = 0f,
     val wheelieAngleDeg: Float = 0f,
     val exhaustFlameTimer: Float = 0f,
@@ -77,6 +83,7 @@ data class RacerState(
     val finishTimeSec: Float? = null,
     val maxSpeedKmh: Float = 0f,
     val launchQualityBonus: Float = 0f,
+    val perfectShiftStreak: Int = 0,
 ) {
     val speedKmh: Float get() = speedMs * 3.6f
 }
@@ -84,15 +91,17 @@ data class RacerState(
 data class RaceResult(
     val won: Boolean,
     val falseStart: Boolean,
+    val distance: RaceDistance,
     val playerTimeSec: Float,
     val opponentTimeSec: Float,
-    val timeDiffSec: Float, // negative means player faster
+    val timeDiffSec: Float,
     val maxSpeedKmh: Float,
     val coinsEarned: Int,
     val isNewBestTime: Boolean,
 )
 
 data class RaceSnapshot(
+    val distance: RaceDistance = RaceDistance.M201,
     val phase: RacePhase = RacePhase.INTRO,
     val countdownTimer: Float = 0f,
     val raceTimeSec: Float = 0f,
@@ -102,12 +111,15 @@ data class RaceSnapshot(
     val playerBike: BikeDefinition,
     val playerColor: BikeColorOption,
     val playerStats: ComputedBikeStats,
+    val playerSpecLabel: String = "Standar",
     val isGasHeld: Boolean = false,
+    val isGeberHeld: Boolean = false,
+    val isClutchHeld: Boolean = false,
     val screenShake: Float = 0f,
     val cameraDistanceM: Float = 0f,
     val feedback: RaceFeedback? = null,
     val particles: List<RaceParticle> = emptyList(),
     val result: RaceResult? = null,
     val greenZoneLow: Float = 0.62f,
-    val greenZoneHigh: Float = 0.84f,
+    val greenZoneHigh: Float = 0.85f,
 )

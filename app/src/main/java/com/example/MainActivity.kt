@@ -11,6 +11,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.game.RacePhase
 import com.example.ui.AppScreen
 import com.example.ui.GameViewModel
 import com.example.ui.screens.GarageScreen
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
                         uiState = uiState,
                         onBikePageChanged = viewModel::setBrowsingBikeIndex,
                         onSelectColor = viewModel::selectBikeColor,
+                        onSelectDistance = viewModel::selectDistance,
                         onBuyOrEquip = viewModel::buyOrEquipBrowsingBike,
                         onOpenWorkshop = viewModel::openWorkshop,
                         onStartRace = { viewModel.startNewRace() },
@@ -56,9 +58,17 @@ class MainActivity : ComponentActivity() {
                     AppScreen.RACE -> RaceScreen(
                         snapshot = raceSnapshot,
                         muted = uiState.progress.muted,
+                        bestTimeForDistance = uiState.progress.bestTimeFor(
+                            raceSnapshot.playerBike.id,
+                            raceSnapshot.distance,
+                        ),
+                        onScreenActiveChanged = viewModel::onRaceScreenActive,
                         onStepFrame = viewModel::stepRaceFrame,
+                        onSelectDistance = viewModel::selectDistance,
                         onBeginCountdown = viewModel::beginCountdown,
                         onGasHeldChanged = viewModel::setGasHeld,
+                        onGeberHeldChanged = viewModel::setGeberHeld,
+                        onClutchHeldChanged = viewModel::setClutchHeld,
                         onShiftGear = viewModel::shiftGear,
                         onActivateNitro = viewModel::activateNitro,
                         onRaceAgain = { viewModel.startNewRace(raceSnapshot.playerBike.id) },
@@ -70,6 +80,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        viewModel.onAppPaused()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.onAppResumed()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
@@ -77,7 +97,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (viewModel.uiState.value.screen == AppScreen.RACE && event?.repeatCount == 0) {
+            val phase = viewModel.raceSnapshot.value.phase
+            val isCountdown = phase == RacePhase.COUNTDOWN_RED ||
+                phase == RacePhase.COUNTDOWN_YELLOW_1 ||
+                phase == RacePhase.COUNTDOWN_YELLOW_2
+
             when (keyCode) {
+                KeyEvent.KEYCODE_G,
+                KeyEvent.KEYCODE_F -> {
+                    viewModel.setGeberHeld(true)
+                    return true
+                }
+                KeyEvent.KEYCODE_C -> {
+                    viewModel.setClutchHeld(true)
+                    return true
+                }
                 KeyEvent.KEYCODE_SPACE,
                 KeyEvent.KEYCODE_W,
                 KeyEvent.KEYCODE_DPAD_UP,
@@ -90,7 +124,11 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_E,
                 KeyEvent.KEYCODE_K,
                 KeyEvent.KEYCODE_ENTER -> {
-                    viewModel.shiftGear()
+                    if (isCountdown) {
+                        viewModel.setGeberHeld(true)
+                    } else {
+                        viewModel.shiftGear()
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_N,
@@ -107,6 +145,17 @@ class MainActivity : ComponentActivity() {
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
         if (viewModel.uiState.value.screen == AppScreen.RACE) {
             when (keyCode) {
+                KeyEvent.KEYCODE_G,
+                KeyEvent.KEYCODE_F,
+                KeyEvent.KEYCODE_SHIFT_LEFT,
+                KeyEvent.KEYCODE_SHIFT_RIGHT -> {
+                    viewModel.setGeberHeld(false)
+                    return true
+                }
+                KeyEvent.KEYCODE_C -> {
+                    viewModel.setClutchHeld(false)
+                    return true
+                }
                 KeyEvent.KEYCODE_SPACE,
                 KeyEvent.KEYCODE_W,
                 KeyEvent.KEYCODE_DPAD_UP,

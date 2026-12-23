@@ -8,13 +8,33 @@ data class SavedProgress(
     val coins: Int = 1500,
     val ownedBikeIds: Set<String> = setOf("beat_karbu"),
     val selectedBikeId: String = "beat_karbu",
+    val selectedDistanceKey: String = RaceDistance.M201.key,
     val selectedColorByBike: Map<String, Int> = emptyMap(),
     val upgradesByBike: Map<String, BikeUpgradeState> = emptyMap(),
-    val bestTimesByBike: Map<String, Float> = emptyMap(),
+    /** Key format: "${bikeId}|${distanceKey}" -> best time in seconds */
+    val bestTimesByBikeAndDistance: Map<String, Float> = emptyMap(),
     val wins: Int = 0,
     val losses: Int = 0,
     val muted: Boolean = false,
-)
+) {
+    val selectedDistance: RaceDistance
+        get() = RaceDistance.fromKey(selectedDistanceKey)
+
+    fun bestTimeFor(bikeId: String, distance: RaceDistance): Float? =
+        bestTimesByBikeAndDistance[recordKey(bikeId, distance)]
+
+    fun withBestTime(bikeId: String, distance: RaceDistance, timeSec: Float): SavedProgress {
+        val key = recordKey(bikeId, distance)
+        val prev = bestTimesByBikeAndDistance[key]
+        return if (prev == null || timeSec < prev) {
+            copy(bestTimesByBikeAndDistance = bestTimesByBikeAndDistance + (key to timeSec))
+        } else this
+    }
+
+    companion object {
+        fun recordKey(bikeId: String, distance: RaceDistance): String = "$bikeId|${distance.key}"
+    }
+}
 
 class GameStorage(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -55,25 +75,35 @@ class GameStorage(context: Context) {
             }
 
             val bestTimes = mutableMapOf<String, Float>()
-            val timesObj = json.optJSONObject("bestTimesByBike")
-            if (timesObj != null) {
-                for (bikeId in timesObj.keys()) {
-                    val t = timesObj.optDouble(bikeId, -1.0).toFloat()
-                    if (t > 0f) bestTimes[bikeId] = t
+            // Migrate legacy single-distance records to 201m
+            val legacyTimesObj = json.optJSONObject("bestTimesByBike")
+            if (legacyTimesObj != null) {
+                for (bikeId in legacyTimesObj.keys()) {
+                    val t = legacyTimesObj.optDouble(bikeId, -1.0).toFloat()
+                    if (t > 0f) bestTimes[SavedProgress.recordKey(bikeId, RaceDistance.M201)] = t
+                }
+            }
+            val newTimesObj = json.optJSONObject("bestTimesByBikeAndDistance")
+            if (newTimesObj != null) {
+                for (k in newTimesObj.keys()) {
+                    val t = newTimesObj.optDouble(k, -1.0).toFloat()
+                    if (t > 0f) bestTimes[k] = t
                 }
             }
 
             val selectedId = json.optString("selectedBikeId", "beat_karbu").let {
                 if (it in owned) it else "beat_karbu"
             }
+            val selectedDist = RaceDistance.fromKey(json.optString("selectedDistanceKey", RaceDistance.M201.key)).key
 
             SavedProgress(
                 coins = json.optInt("coins", 1500).coerceAtLeast(0),
                 ownedBikeIds = owned,
                 selectedBikeId = selectedId,
+                selectedDistanceKey = selectedDist,
                 selectedColorByBike = colors,
                 upgradesByBike = upgrades,
-                bestTimesByBike = bestTimes,
+                bestTimesByBikeAndDistance = bestTimes,
                 wins = json.optInt("wins", 0).coerceAtLeast(0),
                 losses = json.optInt("losses", 0).coerceAtLeast(0),
                 muted = json.optBoolean("muted", false),
@@ -85,6 +115,7 @@ class GameStorage(context: Context) {
         val json = JSONObject()
         json.put("coins", progress.coins)
         json.put("selectedBikeId", progress.selectedBikeId)
+        json.put("selectedDistanceKey", progress.selectedDistanceKey)
         json.put("wins", progress.wins)
         json.put("losses", progress.losses)
         json.put("muted", progress.muted)
@@ -109,8 +140,8 @@ class GameStorage(context: Context) {
         json.put("upgradesByBike", upgradesObj)
 
         val timesObj = JSONObject()
-        progress.bestTimesByBike.forEach { (k, v) -> timesObj.put(k, v.toDouble()) }
-        json.put("bestTimesByBike", timesObj)
+        progress.bestTimesByBikeAndDistance.forEach { (k, v) -> timesObj.put(k, v.toDouble()) }
+        json.put("bestTimesByBikeAndDistance", timesObj)
 
         prefs.edit().putString(KEY_SAVE, json.toString()).apply()
     }

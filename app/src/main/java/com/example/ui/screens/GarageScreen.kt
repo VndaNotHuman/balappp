@@ -75,6 +75,7 @@ import com.example.R
 import com.example.data.BikeCatalog
 import com.example.data.BikeColorOption
 import com.example.data.BikeDefinition
+import com.example.data.RaceDistance
 import com.example.ui.MainUiState
 import com.example.ui.canvas.BikePose
 import com.example.ui.canvas.drawDetailedBike
@@ -97,6 +98,7 @@ fun GarageScreen(
     uiState: MainUiState,
     onBikePageChanged: (Int) -> Unit,
     onSelectColor: (BikeDefinition, Int) -> Unit,
+    onSelectDistance: (RaceDistance) -> Unit,
     onBuyOrEquip: () -> Unit,
     onOpenWorkshop: (Int) -> Unit,
     onStartRace: () -> Unit,
@@ -126,7 +128,9 @@ fun GarageScreen(
     val isEquipped = uiState.progress.selectedBikeId == bike.id
     val upgrades = uiState.upgradesOf(bike.id)
     val stats = BikeCatalog.computeStats(bike, upgrades)
-    val bestTime = uiState.progress.bestTimesByBike[bike.id]
+    val selectedDistance = uiState.selectedDistance
+    val bestTime = uiState.progress.bestTimeFor(bike.id, selectedDistance)
+    val specLabel = upgrades.displaySpecLabel(bike)
 
     val idleTransition = rememberInfiniteTransition(label = "garage_idle")
     val idlePhase by idleTransition.animateFloat(
@@ -286,13 +290,26 @@ fun GarageScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = bike.name,
-                                fontSize = 19.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Black,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                color = Color(0x33FFB020),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = bike.ccLabel,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = SodiumAmber,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(5.dp))
                             Surface(
                                 color = if (bike.transmission.isManual) Color(0x33FF3355) else Color(0x3300E5FF),
                                 shape = RoundedCornerShape(6.dp),
@@ -302,7 +319,7 @@ fun GarageScreen(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (bike.transmission.isManual) Color(0xFFFF8AA0) else NitroCyan,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                                 )
                             }
                         }
@@ -454,14 +471,14 @@ fun GarageScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = upgrades.engineSpec.displayName,
+                                    text = "$specLabel • ${bike.ccLabel}",
                                     color = SodiumAmber,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                 )
                                 if (bestTime != null) {
                                     Text(
-                                        text = "Rekor: ${"%.3f".format(bestTime)} dtk",
+                                        text = "${selectedDistance.label}: ${"%.3f".format(bestTime)} dtk",
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
                                         color = TachGreen,
@@ -469,8 +486,8 @@ fun GarageScreen(
                                     )
                                 } else {
                                     Text(
-                                        text = "Est: ${"%.2f".format(stats.estimated201mSec)} dtk",
-                                        fontSize = 11.sp,
+                                        text = "201m est: ${"%.2f".format(stats.estimated201mSec)} dtk",
+                                        fontSize = 10.sp,
                                         fontFamily = FontFamily.Monospace,
                                         color = TextSecondary,
                                     )
@@ -480,21 +497,55 @@ fun GarageScreen(
                             StatBarRow(
                                 label = stringResource(R.string.label_top_speed),
                                 valueText = "${stats.topSpeedKmh.toInt()} km/j",
-                                progress = ((stats.topSpeedKmh - 80f) / 145f).coerceIn(0.08f, 1f),
+                                progress = ((stats.topSpeedKmh - 80f) / 118f).coerceIn(0.08f, 1f),
                                 barColor = NitroCyan,
                             )
                             StatBarRow(
                                 label = stringResource(R.string.label_accel),
                                 valueText = "${(stats.accelRating * 32).toInt()}",
-                                progress = (stats.accelRating / 3.4f).coerceIn(0.08f, 1f),
+                                progress = (stats.accelRating / 2.8f).coerceIn(0.08f, 1f),
                                 barColor = TachGreen,
                             )
                             StatBarRow(
                                 label = stringResource(R.string.label_power),
                                 valueText = "${"%.1f".format(stats.powerHp)} HP",
-                                progress = (stats.powerHp / 46f).coerceIn(0.08f, 1f),
+                                progress = (stats.powerHp / 39f).coerceIn(0.08f, 1f),
                                 barColor = SodiumAmber,
                             )
+
+                            // Compact distance selector (201m / 401m / 800m / 1km / 2km)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                RaceDistance.entries.forEach { dist ->
+                                    val active = dist == selectedDistance
+                                    Surface(
+                                        color = if (active) NitroCyan else NightBg,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (active) NitroCyan else NightBorder,
+                                                shape = RoundedCornerShape(8.dp),
+                                            )
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onSelectDistance(dist) }
+                                            .testTag("garage_dist_${dist.key}"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = dist.label,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = if (active) Color(0xFF001C26) else TextSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         // Action Buttons

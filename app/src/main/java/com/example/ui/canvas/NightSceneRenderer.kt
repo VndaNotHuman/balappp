@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import com.example.game.ParticleType
-import com.example.game.RACE_DISTANCE_METERS
 import com.example.game.RaceParticle
 import com.example.game.RacePhase
 import com.example.game.RaceSnapshot
@@ -63,14 +62,12 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
     withTransform({
         translate(left = shakeX, top = shakeY)
     }) {
-        // 1. Night Sky Gradient
+        // 1. Night Sky Gradient (themed per map/distance!)
+        val skyTop = Color(snapshot.distance.skyTopHex)
+        val skyBottom = Color(snapshot.distance.skyBottomHex)
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF060914),
-                    Color(0xFF0F172A),
-                    Color(0xFF1A2238),
-                ),
+                colors = listOf(skyTop, skyBottom),
                 startY = 0f,
                 endY = horizonY,
             ),
@@ -172,12 +169,28 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
             dx += dashPeriod
         }
 
-        // Distance marker boards & lines (Start 0m, 50m, 100m, 150m, 201m FINISH)
-        val markers = listOf(0f to "START", 50f to "50m", 100f to "100m", 150f to "150m", RACE_DISTANCE_METERS to "201m FINISH")
+        // Dynamic distance marker boards & finish line for 201m, 401m, 800m, 1km, 2km
+        val goalM = snapshot.distance.meters
+        val stepM = when {
+            goalM <= 250f -> 50f
+            goalM <= 500f -> 100f
+            goalM <= 1100f -> 200f
+            else -> 250f
+        }
+        val markers = buildList {
+            add(0f to "START")
+            var m = stepM
+            while (m < goalM - 25f) {
+                val txt = if (m >= 1000f && m % 1000f == 0f) "${(m / 1000f).toInt()}km" else "${m.toInt()}m"
+                add(m to txt)
+                m += stepM
+            }
+            add(goalM to "${snapshot.distance.label} FINISH")
+        }
         for ((distM, label) in markers) {
             val sx = playerAnchorX + (distM - camMeters) * pixelsPerMeter
             if (sx in -140f..(w + 140f)) {
-                val isFinish = distM == RACE_DISTANCE_METERS
+                val isFinish = distM == goalM
                 // Painted strip across road
                 drawLine(
                     color = if (isFinish) Color(0xFFFFFFFF) else Color(0x55FFB020),
@@ -261,7 +274,7 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
                     wheelieAngleDeg = snapshot.opponent.wheelieAngleDeg,
                     riderLean = (snapshot.opponent.speedMs / 36f).coerceIn(0.25f, 0.95f),
                     exhaustFlameIntensity = (snapshot.opponent.exhaustFlameTimer * 3f).coerceIn(0f, 1f),
-                    nitroActive = false,
+                    nitroActive = snapshot.opponent.nitroActiveTimer > 0f,
                     showHeadlightBeam = true,
                     showRider = true,
                     isOpponent = true,

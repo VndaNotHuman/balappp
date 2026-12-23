@@ -210,10 +210,10 @@ fun WorkshopScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = upgrades.engineSpec.displayName,
+                                    text = "${upgrades.displaySpecLabel(bike)} • ${bike.ccLabel}",
                                     color = SodiumAmber,
                                     fontWeight = FontWeight.Black,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                 )
                                 Text(
                                     text = bike.transmission.label,
@@ -226,21 +226,21 @@ fun WorkshopScreen(
                             StatBarRow(
                                 label = "Top Speed",
                                 valueText = "${stats.topSpeedKmh.toInt()} km/j",
-                                progress = ((stats.topSpeedKmh - 80f) / 145f).coerceIn(0.08f, 1f),
+                                progress = ((stats.topSpeedKmh - 80f) / 118f).coerceIn(0.08f, 1f),
                                 barColor = NitroCyan,
                             )
                             Spacer(Modifier.height(5.dp))
                             StatBarRow(
                                 label = "Akselerasi",
                                 valueText = "${(stats.accelRating * 32).toInt()}",
-                                progress = (stats.accelRating / 3.4f).coerceIn(0.08f, 1f),
+                                progress = (stats.accelRating / 2.8f).coerceIn(0.08f, 1f),
                                 barColor = TachGreen,
                             )
                             Spacer(Modifier.height(5.dp))
                             StatBarRow(
                                 label = "Tenaga",
                                 valueText = "${"%.1f".format(stats.powerHp)} HP",
-                                progress = (stats.powerHp / 46f).coerceIn(0.08f, 1f),
+                                progress = (stats.powerHp / 39f).coerceIn(0.08f, 1f),
                                 barColor = SodiumAmber,
                             )
                         }

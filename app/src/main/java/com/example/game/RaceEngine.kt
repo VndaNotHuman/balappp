@@ -4,12 +4,11 @@ import com.example.data.BikeCatalog
 import com.example.data.BikeColorOption
 import com.example.data.BikeDefinition
 import com.example.data.BikeUpgradeState
-import com.example.data.ComputedBikeStats
 import com.example.data.EngineSpec
-import com.example.data.UpgradePart
-import kotlin.math.abs
+import com.example.data.RaceDistance
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
 class RaceEngine(
@@ -17,47 +16,72 @@ class RaceEngine(
     private val onRaceComplete: (RaceResult, BikeDefinition) -> Unit,
 ) {
     private var gasHeld = false
+    private var geberHeld = false
+    private var clutchHeld = false
     private var smokeSpawnAccum = 0f
     private var opponentSmokeAccum = 0f
     private var pendingFinishHandled = false
     private var currentBestTimeSec: Float? = null
+    private var nextAiShiftRpm = 0.80f
 
     fun createOpponent(
         playerBike: BikeDefinition,
         playerUpgrades: BikeUpgradeState,
+        distance: RaceDistance,
     ): OpponentSetup {
         val randomBike = BikeCatalog.allBikes.random()
         val randomColor = BikeCatalog.opponentRandomColors.random()
 
-        // Keep race competitive around player's engine spec (±1 tier)
-        val delta = when (Random.nextInt(100)) {
-            in 0..24 -> -1
-            in 25..68 -> 0
+        // Match opponent spec closely around player's engine tier for tight, fair racing
+        val tierRoll = Random.nextInt(100)
+        val delta = when {
+            playerUpgrades.engineSpecTier == 0 -> if (tierRoll < 68) 0 else 1
+            tierRoll < 20 -> -1
+            tierRoll < 68 -> 0
             else -> 1
         }
         val oppTier = (playerUpgrades.engineSpecTier + delta).coerceIn(0, 5)
-        val oppSpec = EngineSpec.fromTier(oppTier)
 
-        // Approximate part levels near player's average
         val playerParts = BikeCatalog.partsFor(playerBike)
         val avgLvl = if (playerParts.isNotEmpty()) {
-            playerParts.map { playerUpgrades.levelOf(it) }.average().toInt()
-        } else 1
+            playerParts.map { playerUpgrades.levelOf(it) }.average().toFloat()
+        } else 1f
+
+        // Authentic Indonesian "Free" builds: when parts are high or roll hits, enemy has ALL parts Lv.5!
+        val spawnFreeSpec = (avgLvl >= 3.2f && Random.nextFloat() < 0.62f) ||
+            (oppTier >= 2 && Random.nextFloat() < 0.42f) ||
+            (oppTier >= 4 && Random.nextFloat() < 0.68f)
 
         val oppParts = mutableMapOf<String, Int>()
         for (part in BikeCatalog.partsFor(randomBike)) {
-            val variance = Random.nextInt(-1, 2)
-            oppParts[part.key] = (avgLvl + variance).coerceIn(1, 5)
+            oppParts[part.key] = if (spawnFreeSpec) {
+                5
+            } else {
+                val base = avgLvl.toInt() + Random.nextInt(-1, 2)
+                base.coerceIn(1, 5)
+            }
         }
         val oppUpgrades = BikeUpgradeState(engineSpecTier = oppTier, partLevels = oppParts)
         val oppStats = BikeCatalog.computeStats(randomBike, oppUpgrades)
 
-        // Fair skill multiplier so player with good launch/shifting beats close opponents
-        val skillMult = Random.nextFloat() * 0.12f + 0.92f // 0.92 .. 1.04
+        // Human-like competitive AI personality: tough enough to challenge, never unbeatable!
+        val aiPersona = Random.nextInt(100)
+        val (skillMult, launchDelay, launchBonus, shiftAcc) = when {
+            aiPersona < 28 -> AiPersona(0.95f, 0.19f, -0.04f, 0.58f) // slightly off day
+            aiPersona < 72 -> AiPersona(1.01f, 0.09f, 0.11f, 0.78f)  // solid street joki
+            else -> AiPersona(1.06f, 0.04f, 0.22f, 0.88f)            // tough rival!
+        }
 
-        // Higher opponent spec = higher coin reward!
-        val rewardWin = 220 + oppTier * 190 + (oppStats.topSpeedKmh.toInt() - 95).coerceAtLeast(0) * 3
-        val rewardLose = 55 + oppTier * 28
+        // AI triggers nitro mid-race on longer tracks or higher specs
+        val nitroTrigger = when {
+            distance == RaceDistance.M201 && oppTier < 2 -> 1.2f // rarely uses nitro on low-tier 201m
+            else -> 0.42f + Random.nextFloat() * 0.28f
+        }
+
+        val freeBonusCoins = if (spawnFreeSpec) 140 else 0
+        val baseWin = 220 + oppTier * 195 + freeBonusCoins + (oppStats.topSpeedKmh.toInt() - 95).coerceAtLeast(0) * 3
+        val rewardWin = (baseWin * distance.coinMultiplier).toInt()
+        val rewardLose = ((60 + oppTier * 30) * (0.7f + distance.coinMultiplier * 0.3f)).toInt()
 
         return OpponentSetup(
             bike = randomBike,
@@ -65,6 +89,10 @@ class RaceEngine(
             upgrades = oppUpgrades,
             stats = oppStats,
             skillMultiplier = skillMult,
+            launchDelaySec = launchDelay,
+            launchBonus = launchBonus,
+            shiftAccuracy = shiftAcc,
+            nitroTriggerFraction = nitroTrigger,
             rewardCoinsWin = rewardWin,
             rewardCoinsLose = rewardLose,
         )
@@ -74,28 +102,34 @@ class RaceEngine(
         playerBike: BikeDefinition,
         playerColor: BikeColorOption,
         playerUpgrades: BikeUpgradeState,
-        bestTimeForBike: Float?,
+        distance: RaceDistance,
+        bestTimeForBikeAndDist: Float?,
     ): RaceSnapshot {
         gasHeld = false
+        geberHeld = false
+        clutchHeld = false
         smokeSpawnAccum = 0f
         opponentSmokeAccum = 0f
         pendingFinishHandled = false
-        currentBestTimeSec = bestTimeForBike
+        currentBestTimeSec = bestTimeForBikeAndDist
+        nextAiShiftRpm = 0.76f + Random.nextFloat() * 0.14f
 
         val playerStats = BikeCatalog.computeStats(playerBike, playerUpgrades)
-        val opponent = createOpponent(playerBike, playerUpgrades)
+        val opponent = createOpponent(playerBike, playerUpgrades, distance)
 
-        val bonus = playerStats.shiftWindowBonus.coerceAtMost(0.06f)
-        val greenLow = if (playerBike.transmission.isManual) 0.70f - bonus else 0.62f - bonus
-        val greenHigh = if (playerBike.transmission.isManual) 0.89f else 0.84f
+        val bonus = playerStats.shiftWindowBonus.coerceAtMost(0.055f)
+        val greenLow = if (playerBike.transmission.isManual) 0.68f - bonus else 0.62f - bonus
+        val greenHigh = if (playerBike.transmission.isManual) 0.89f else 0.85f
 
         return RaceSnapshot(
+            distance = distance,
             phase = RacePhase.INTRO,
             countdownTimer = 0f,
             opponentSetup = opponent,
             playerBike = playerBike,
             playerColor = playerColor,
             playerStats = playerStats,
+            playerSpecLabel = playerUpgrades.displaySpecLabel(playerBike),
             greenZoneLow = greenLow,
             greenZoneHigh = greenHigh,
         )
@@ -103,24 +137,57 @@ class RaceEngine(
 
     fun startCountdown(current: RaceSnapshot): RaceSnapshot {
         if (current.phase != RacePhase.INTRO) return current
-        soundEngine.playCountdownBeep()
+        soundEngine.playCountdownRed()
         return current.copy(
             phase = RacePhase.COUNTDOWN_RED,
             countdownTimer = 0f,
-            feedback = RaceFeedback("SIAP! Jangan gas dulu...", FeedbackTone.WARN, 0.9f),
+            feedback = RaceFeedback("Tahan/Tap GEBER ke Zona Hijau!", FeedbackTone.WARN, 1.5f),
         )
+    }
+
+    fun setGeberHeld(held: Boolean, current: RaceSnapshot): RaceSnapshot {
+        geberHeld = held
+        if (held && isCountdownPhase(current.phase)) {
+            // Instant tiny exhaust pop on tap-revving for tactile feel
+            if (!current.isGeberHeld && current.player.rpmNormalized < 0.88f) {
+                soundEngine.playShiftPop()
+            }
+        }
+        return current.copy(isGeberHeld = held)
+    }
+
+    fun setClutchHeld(held: Boolean, current: RaceSnapshot): RaceSnapshot {
+        val wasHeld = clutchHeld
+        clutchHeld = held
+        var updated = current.copy(isClutchHeld = held)
+        // Quick clutch snap boost right when releasing clutch during launch/racing!
+        if (!held && wasHeld && current.phase == RacePhase.RACING && current.playerBike.transmission.isManual) {
+            if (current.player.rpmNormalized in current.greenZoneLow..current.greenZoneHigh && current.player.distanceM < 25f) {
+                soundEngine.playClutchSnap()
+                updated = updated.copy(
+                    player = updated.player.copy(
+                        boostTimer = max(updated.player.boostTimer, 0.72f),
+                        exhaustFlameTimer = 0.35f,
+                    ),
+                    screenShake = max(updated.screenShake, 0.45f),
+                    feedback = RaceFeedback("LEPAS KOPLING MANTAP! +BOOST", FeedbackTone.GOOD, 1.0f),
+                )
+            }
+        }
+        return updated
     }
 
     fun setGasHeld(held: Boolean, current: RaceSnapshot): RaceSnapshot {
         val wasHeld = gasHeld
         gasHeld = held
 
-        // Pressing gas before green during countdown = FALSE START!
+        // Pressing GAS before GREEN during countdown = FALSE START!
         if (held && !wasHeld && isCountdownPhase(current.phase)) {
             soundEngine.playFalseStart()
             val result = RaceResult(
                 won = false,
                 falseStart = true,
+                distance = current.distance,
                 playerTimeSec = 0f,
                 opponentTimeSec = 0f,
                 timeDiffSec = 0f,
@@ -139,33 +206,7 @@ class RaceEngine(
             )
         }
 
-        // First green-moment gas launch bonus for matic or manual!
-        var updated = current.copy(isGasHeld = held)
-        if (held && !wasHeld && current.phase == RacePhase.RACING && current.player.distanceM < 2.0f) {
-            val rpm = current.player.rpmNormalized
-            if (rpm in current.greenZoneLow..current.greenZoneHigh) {
-                soundEngine.playShiftPop()
-                updated = updated.copy(
-                    player = updated.player.copy(
-                        launchQualityBonus = 0.25f,
-                        boostTimer = 0.65f,
-                        exhaustFlameTimer = 0.35f,
-                    ),
-                    screenShake = max(updated.screenShake, 0.55f),
-                    feedback = RaceFeedback("LAUNCH SEMPURNA! +BOOST", FeedbackTone.GOOD, 1.2f),
-                )
-            } else if (rpm > current.greenZoneHigh) {
-                updated = updated.copy(
-                    player = updated.player.copy(
-                        wheelieAngleDeg = if (!current.playerBike.transmission.isManual) 18f else 11f,
-                        launchQualityBonus = -0.10f,
-                    ),
-                    screenShake = max(updated.screenShake, 0.45f),
-                    feedback = RaceFeedback("WHEELIE! GAS KEBABLASAN", FeedbackTone.WARN, 1.2f),
-                )
-            }
-        }
-        return updated
+        return current.copy(isGasHeld = held)
     }
 
     fun shiftGear(current: RaceSnapshot): RaceSnapshot {
@@ -177,52 +218,65 @@ class RaceEngine(
         val nextGear = p.gear + 1
         val inGreen = p.rpmNormalized in current.greenZoneLow..current.greenZoneHigh
         val tooEarly = p.rpmNormalized < current.greenZoneLow - 0.14f
-        val tooLate = p.rpmNormalized > 0.91f
+        val tooLate = p.rpmNormalized > 0.92f
+        val usedClutch = clutchHeld
 
-        val rpmDrop = (0.48f - (nextGear * 0.03f)).coerceAtLeast(0.32f)
-        val newRpm = (p.rpmNormalized - rpmDrop).coerceIn(0.30f, 0.68f)
+        val rpmDrop = (0.44f - (nextGear * 0.028f)).coerceAtLeast(0.28f)
+        val newRpm = (p.rpmNormalized - rpmDrop).coerceIn(0.32f, 0.70f)
 
-        val (boostTime, speedBump, shake, feedbackText, tone) = when {
-            inGreen -> ShiftOutcome(
-                boost = 0.68f,
-                speedDelta = 2.6f,
-                shake = 0.50f,
-                text = "OPER PAS! +BOOST",
+        val (boostTime, speedBump, shake, feedbackText, tone, nextStreak) = when {
+            inGreen && usedClutch -> ShiftOutcome(
+                boost = 0.96f,
+                speedDelta = 3.8f,
+                shake = 0.58f,
+                text = "KOPLING + OPER PAS! ++BOOST",
                 tone = FeedbackTone.GOOD,
+                streak = (p.perfectShiftStreak + 1).coerceAtMost(4),
+            )
+            inGreen -> ShiftOutcome(
+                boost = 0.80f,
+                speedDelta = 3.1f,
+                shake = 0.48f,
+                text = "PERFECT SHIFT! +BOOST",
+                tone = FeedbackTone.GOOD,
+                streak = (p.perfectShiftStreak + 1).coerceAtMost(4),
             )
             tooLate -> ShiftOutcome(
                 boost = 0f,
-                speedDelta = -0.7f,
-                shake = 0.25f,
+                speedDelta = -0.6f,
+                shake = 0.28f,
                 text = "TELAT OPER!",
                 tone = FeedbackTone.BAD,
+                streak = 0,
             )
             tooEarly -> ShiftOutcome(
                 boost = 0f,
-                speedDelta = -0.35f,
+                speedDelta = -0.2f,
                 shake = 0.12f,
                 text = "KECEPATAN OPER",
                 tone = FeedbackTone.WARN,
+                streak = p.perfectShiftStreak,
             )
             else -> ShiftOutcome(
-                boost = 0.22f,
-                speedDelta = 0.8f,
+                boost = 0.32f,
+                speedDelta = 1.2f,
                 shake = 0.22f,
                 text = "GIGI $nextGear",
                 tone = FeedbackTone.GOOD,
+                streak = p.perfectShiftStreak,
             )
         }
 
-        soundEngine.playShiftPop()
+        if (usedClutch && inGreen) soundEngine.playClutchSnap() else soundEngine.playShiftPop()
 
         val flameBurst = buildList {
-            for (i in 0..7) {
+            for (i in 0..8) {
                 add(
                     RaceParticle(
                         x = p.distanceM - 0.8f,
                         y = 22f + Random.nextFloat() * 6f,
-                        vx = -8f - Random.nextFloat() * 14f,
-                        vy = (Random.nextFloat() - 0.5f) * 28f,
+                        vx = -9f - Random.nextFloat() * 14f,
+                        vy = (Random.nextFloat() - 0.5f) * 26f,
                         size = 5f + Random.nextFloat() * 6f,
                         life = 0f,
                         maxLife = 0.22f + Random.nextFloat() * 0.16f,
@@ -238,14 +292,15 @@ class RaceEngine(
                 gear = nextGear,
                 rpmNormalized = newRpm,
                 speedMs = max(0f, p.speedMs + speedBump),
-                exhaustFlameTimer = if (inGreen) 0.36f else 0.20f,
+                exhaustFlameTimer = if (inGreen) 0.42f else 0.20f,
                 boostTimer = max(p.boostTimer, boostTime),
                 overRevTimer = 0f,
-                wheelieAngleDeg = if (inGreen && nextGear <= 3) max(p.wheelieAngleDeg, 8f) else p.wheelieAngleDeg,
+                perfectShiftStreak = nextStreak,
+                wheelieAngleDeg = if (inGreen && nextGear <= 3) max(p.wheelieAngleDeg, 9f) else p.wheelieAngleDeg,
             ),
             screenShake = max(current.screenShake, shake),
-            feedback = RaceFeedback(feedbackText, tone, 0.9f),
-            particles = (current.particles + flameBurst).takeLast(90),
+            feedback = RaceFeedback(feedbackText, tone, 0.95f),
+            particles = (current.particles + flameBurst).takeLast(95),
         )
     }
 
@@ -256,7 +311,7 @@ class RaceEngine(
         soundEngine.playNitro()
         val p = current.player
         val nitroSparks = buildList {
-            for (i in 0..11) {
+            for (i in 0..12) {
                 add(
                     RaceParticle(
                         x = p.distanceM - 0.9f,
@@ -273,22 +328,38 @@ class RaceEngine(
             }
         }
 
+        val nitroDuration = when (current.distance) {
+            RaceDistance.M201 -> 2.0f
+            RaceDistance.M401 -> 2.3f
+            else -> 2.6f
+        }
+
         return current.copy(
             player = p.copy(
                 nitroUsed = true,
-                nitroActiveTimer = 2.15f,
-                exhaustFlameTimer = 0.5f,
+                nitroActiveTimer = nitroDuration,
+                exhaustFlameTimer = 0.55f,
                 wheelieAngleDeg = max(p.wheelieAngleDeg, 9f),
             ),
             screenShake = 0.85f,
             feedback = RaceFeedback("NITRO ON! NGEBUT!", FeedbackTone.NITRO, 1.2f),
-            particles = (current.particles + nitroSparks).takeLast(110),
+            particles = (current.particles + nitroSparks).takeLast(115),
         )
     }
 
     fun tick(current: RaceSnapshot, rawDt: Float): RaceSnapshot {
         val dt = rawDt.coerceIn(0f, 0.05f)
         if (dt <= 0f) return current
+
+        // Feed live engine audio from current RPM/throttle every frame!
+        val engineAudible = current.phase != RacePhase.FINISHED && current.phase != RacePhase.FALSE_START
+        soundEngine.updateEngineState(
+            rpmNormalized = current.player.rpmNormalized,
+            gasActive = gasHeld || geberHeld,
+            nitroActive = current.player.nitroActiveTimer > 0f,
+            isManual = current.playerBike.transmission.isManual,
+            active = engineAudible,
+        )
 
         val newShake = max(0f, current.screenShake - dt * 2.4f)
         val newFeedback = current.feedback?.let {
@@ -301,6 +372,8 @@ class RaceEngine(
         var nextRaceTime = current.raceTimeSec
         var feedback = newFeedback
         var screenShake = newShake
+        var playerState = current.player
+        var oppState = current.opponent
 
         // Update particles
         val particles = current.particles.mapNotNull { pt ->
@@ -314,95 +387,137 @@ class RaceEngine(
             )
         }.toMutableList()
 
-        // Countdown progression
+        // Countdown progression with live GEBER RPM staging!
         if (isCountdownPhase(current.phase)) {
             nextCountdown += dt
+
+            // Player builds/feathers RPM with GEBER before GO
+            val stagedRpm = if (geberHeld) {
+                min(0.99f, playerState.rpmNormalized + dt * 1.15f)
+            } else {
+                max(0.14f, playerState.rpmNormalized - dt * 0.62f)
+            }
+            val revShake = if (geberHeld) max(screenShake, 0.10f + stagedRpm * 0.08f) else screenShake
+            screenShake = revShake
+
+            // AI opponent also stages RPM realistically
+            val oppTargetRpm = 0.72f + (sin(nextCountdown * 7.0).toFloat() * 0.11f)
+            val oppStagedRpm = oppState.rpmNormalized + (oppTargetRpm - oppState.rpmNormalized) * min(1f, dt * 4f)
+
             val next = when {
-                current.phase == RacePhase.COUNTDOWN_RED && nextCountdown >= 0.85f -> {
-                    soundEngine.playCountdownBeep()
+                current.phase == RacePhase.COUNTDOWN_RED && nextCountdown >= 0.95f -> {
+                    soundEngine.playCountdownYellow()
                     RacePhase.COUNTDOWN_YELLOW_1
                 }
-                current.phase == RacePhase.COUNTDOWN_YELLOW_1 && nextCountdown >= 1.70f -> {
-                    soundEngine.playCountdownBeep()
+                current.phase == RacePhase.COUNTDOWN_YELLOW_1 && nextCountdown >= 1.90f -> {
+                    soundEngine.playCountdownYellow()
                     RacePhase.COUNTDOWN_YELLOW_2
                 }
-                current.phase == RacePhase.COUNTDOWN_YELLOW_2 && nextCountdown >= 2.55f -> {
+                current.phase == RacePhase.COUNTDOWN_YELLOW_2 && nextCountdown >= 2.85f -> {
                     soundEngine.playGreenGo()
-                    screenShake = max(screenShake, 0.35f)
-                    feedback = RaceFeedback("GO! GAS POL!", FeedbackTone.GOOD, 0.9f)
+                    screenShake = max(screenShake, 0.42f)
+                    // Evaluate GEBER launch RPM at the exact moment the light turns GREEN!
+                    when {
+                        stagedRpm in current.greenZoneLow..current.greenZoneHigh -> {
+                            feedback = RaceFeedback("GO! PERFECT START! +BOOST", FeedbackTone.GOOD, 1.35f)
+                            playerState = playerState.copy(
+                                rpmNormalized = stagedRpm,
+                                launchQualityBonus = 0.28f,
+                                boostTimer = 0.72f,
+                                exhaustFlameTimer = 0.42f,
+                                speedMs = 2.6f,
+                            )
+                        }
+                        stagedRpm > current.greenZoneHigh -> {
+                            feedback = RaceFeedback("GO! RPM KEBABLASAN / WHEELIE!", FeedbackTone.WARN, 1.35f)
+                            playerState = playerState.copy(
+                                rpmNormalized = stagedRpm,
+                                launchQualityBonus = -0.14f,
+                                wheelieAngleDeg = if (!current.playerBike.transmission.isManual) 19f else 13f,
+                                speedMs = 0.8f,
+                            )
+                        }
+                        else -> {
+                            feedback = RaceFeedback("GO! GAS POL!", FeedbackTone.WARN, 1.0f)
+                            playerState = playerState.copy(
+                                rpmNormalized = stagedRpm,
+                                launchQualityBonus = -0.06f,
+                            )
+                        }
+                    }
+                    geberHeld = false
                     RacePhase.RACING
                 }
                 else -> current.phase
             }
             nextPhase = next
 
-            // Idle subtle smoke puffs while staging
+            // Exhaust smoke puffs while staging/revving
             smokeSpawnAccum += dt
-            if (smokeSpawnAccum >= 0.16f) {
+            val rate = if (geberHeld) 0.055f else 0.16f
+            if (smokeSpawnAccum >= rate) {
                 smokeSpawnAccum = 0f
-                particles.add(smokeParticle(current.player.distanceM, isPlayer = true, intense = false))
-                particles.add(smokeParticle(current.opponent.distanceM, isPlayer = false, intense = false))
+                particles.add(smokeParticle(playerState.distanceM, isPlayer = true, intense = geberHeld))
+                particles.add(smokeParticle(oppState.distanceM, isPlayer = false, intense = oppStagedRpm > 0.6f))
             }
 
             return current.copy(
                 phase = nextPhase,
                 countdownTimer = nextCountdown,
+                isGeberHeld = geberHeld,
                 screenShake = screenShake,
                 feedback = feedback,
-                particles = particles.takeLast(110),
-                player = current.player.copy(
-                    rpmNormalized = 0.15f + (kotlin.math.sin(nextCountdown * 18.0).toFloat() * 0.025f),
-                ),
-                opponent = current.opponent.copy(
-                    rpmNormalized = 0.16f + (kotlin.math.cos(nextCountdown * 15.0).toFloat() * 0.025f),
-                ),
+                particles = particles.takeLast(115),
+                player = if (nextPhase == RacePhase.RACING) playerState else playerState.copy(rpmNormalized = stagedRpm),
+                opponent = oppState.copy(rpmNormalized = oppStagedRpm),
             )
         }
 
         if (current.phase == RacePhase.INTRO || current.phase == RacePhase.FALSE_START || current.phase == RacePhase.FINISHED) {
-            // Subtle idle smoke
             smokeSpawnAccum += dt
             if (smokeSpawnAccum >= 0.28f) {
                 smokeSpawnAccum = 0f
-                particles.add(smokeParticle(current.player.distanceM, isPlayer = true, intense = false))
+                particles.add(smokeParticle(playerState.distanceM, isPlayer = true, intense = false))
                 if (current.phase == RacePhase.INTRO) {
-                    particles.add(smokeParticle(current.opponent.distanceM, isPlayer = false, intense = false))
+                    particles.add(smokeParticle(oppState.distanceM, isPlayer = false, intense = false))
                 }
             }
-            val settledPlayer = current.player.copy(
-                wheelieAngleDeg = max(0f, current.player.wheelieAngleDeg - dt * 28f),
-                exhaustFlameTimer = max(0f, current.player.exhaustFlameTimer - dt),
-            )
+            // Idle subtle rev bounce during INTRO so audio sounds alive
+            val idleRpm = 0.15f + (sin(System.nanoTime() / 1.5e8).toFloat() * 0.025f)
             return current.copy(
-                player = settledPlayer,
+                player = playerState.copy(
+                    rpmNormalized = if (current.phase == RacePhase.INTRO) idleRpm else playerState.rpmNormalized,
+                    wheelieAngleDeg = max(0f, playerState.wheelieAngleDeg - dt * 28f),
+                    exhaustFlameTimer = max(0f, playerState.exhaustFlameTimer - dt),
+                ),
                 screenShake = screenShake,
                 feedback = feedback,
                 particles = particles.takeLast(100),
             )
         }
 
-        // RACING simulation
+        // === RACING SIMULATION ===
         nextRaceTime += dt
+        val goalMeters = current.distance.meters
 
         val (updatedPlayer, playerFeedback) = stepPlayer(current, dt)
-        if (playerFeedback != null && (feedback == null || playerFeedback.tone != FeedbackTone.WARN || feedback.tone != FeedbackTone.GOOD)) {
+        if (playerFeedback != null && (feedback == null || playerFeedback.tone == FeedbackTone.BAD)) {
             feedback = playerFeedback
         }
 
-        val updatedOpponent = stepOpponent(current.opponent, current.opponentSetup, dt, nextRaceTime)
+        val updatedOpponent = stepOpponent(current.opponent, current.opponentSetup, current.distance, dt, nextRaceTime)
 
-        // Check finish times
-        val playerWithFinish = if (updatedPlayer.finishTimeSec == null && updatedPlayer.distanceM >= RACE_DISTANCE_METERS) {
+        val playerWithFinish = if (updatedPlayer.finishTimeSec == null && updatedPlayer.distanceM >= goalMeters) {
             updatedPlayer.copy(finishTimeSec = nextRaceTime)
         } else updatedPlayer
 
-        val opponentWithFinish = if (updatedOpponent.finishTimeSec == null && updatedOpponent.distanceM >= RACE_DISTANCE_METERS) {
+        val opponentWithFinish = if (updatedOpponent.finishTimeSec == null && updatedOpponent.distanceM >= goalMeters) {
             updatedOpponent.copy(finishTimeSec = nextRaceTime)
         } else updatedOpponent
 
-        // Spawn exhaust smoke & nitro flames
+        // Exhaust smoke & nitro flames
         smokeSpawnAccum += dt
-        val smokeRate = if (playerWithFinish.nitroActiveTimer > 0f) 0.03f else if (gasHeld) 0.07f else 0.16f
+        val smokeRate = if (playerWithFinish.nitroActiveTimer > 0f) 0.03f else if (gasHeld) 0.065f else 0.16f
         if (smokeSpawnAccum >= smokeRate) {
             smokeSpawnAccum = 0f
             if (playerWithFinish.nitroActiveTimer > 0f) {
@@ -410,7 +525,7 @@ class RaceEngine(
                     RaceParticle(
                         x = playerWithFinish.distanceM - 0.85f,
                         y = 21f + Random.nextFloat() * 5f,
-                        vx = -15f - Random.nextFloat() * 14f,
+                        vx = -16f - Random.nextFloat() * 14f,
                         vy = (Random.nextFloat() - 0.5f) * 18f,
                         size = 7f + Random.nextFloat() * 6f,
                         life = 0f,
@@ -425,29 +540,42 @@ class RaceEngine(
         }
 
         opponentSmokeAccum += dt
-        if (opponentSmokeAccum >= 0.09f) {
+        if (opponentSmokeAccum >= 0.085f) {
             opponentSmokeAccum = 0f
-            particles.add(smokeParticle(opponentWithFinish.distanceM, isPlayer = false, intense = true))
+            if (opponentWithFinish.nitroActiveTimer > 0f) {
+                particles.add(
+                    RaceParticle(
+                        x = opponentWithFinish.distanceM - 0.85f,
+                        y = 20f + Random.nextFloat() * 4f,
+                        vx = -14f - Random.nextFloat() * 12f,
+                        vy = (Random.nextFloat() - 0.5f) * 16f,
+                        size = 6f + Random.nextFloat() * 5f,
+                        life = 0f,
+                        maxLife = 0.22f,
+                        type = ParticleType.NITRO_FLAME,
+                        isPlayer = false,
+                    )
+                )
+            } else {
+                particles.add(smokeParticle(opponentWithFinish.distanceM, isPlayer = false, intense = true))
+            }
         }
 
-        // Slight continuous camera shake while nitro active
         if (playerWithFinish.nitroActiveTimer > 0f) {
             screenShake = max(screenShake, 0.24f)
         }
 
-        // Smooth camera follows player slightly ahead
         val targetCam = if (playerWithFinish.finishTimeSec != null) {
-            min(playerWithFinish.distanceM, RACE_DISTANCE_METERS + 12f)
+            min(playerWithFinish.distanceM, goalMeters + 14f)
         } else {
             playerWithFinish.distanceM
         }
-        val camDist = current.cameraDistanceM + (targetCam - current.cameraDistanceM) * min(1f, dt * 8f)
+        val camDist = current.cameraDistanceM + (targetCam - current.cameraDistanceM) * min(1f, dt * 8.5f)
 
         var result = current.result
         if (!pendingFinishHandled && playerWithFinish.finishTimeSec != null) {
-            // Wait up to instant calculate remaining opponent time if they haven't crossed yet
             val pTime = playerWithFinish.finishTimeSec
-            val oTime = opponentWithFinish.finishTimeSec ?: estimateRemainingTime(opponentWithFinish, nextRaceTime)
+            val oTime = opponentWithFinish.finishTimeSec ?: estimateRemainingTime(opponentWithFinish, goalMeters, nextRaceTime)
             val won = pTime <= oTime
             val diff = pTime - oTime
             val coins = if (won) current.opponentSetup.rewardCoinsWin else current.opponentSetup.rewardCoinsLose
@@ -456,6 +584,7 @@ class RaceEngine(
             result = RaceResult(
                 won = won,
                 falseStart = false,
+                distance = current.distance,
                 playerTimeSec = pTime,
                 opponentTimeSec = oTime,
                 timeDiffSec = diff,
@@ -477,7 +606,7 @@ class RaceEngine(
             screenShake = screenShake,
             cameraDistanceM = camDist,
             feedback = feedback,
-            particles = particles.takeLast(115),
+            particles = particles.takeLast(120),
             result = result,
         )
     }
@@ -488,81 +617,90 @@ class RaceEngine(
         val stats = snapshot.playerStats
         var feedback: RaceFeedback? = null
 
-        val topSpeedMs = (stats.topSpeedKmh / 3.6f) * (if (p.nitroActiveTimer > 0f) 1.24f else 1.0f)
-        val baseAccelMs2 = 4.6f + stats.accelRating * 3.1f + stats.gripBonus * 3.2f
+        val isManual = bike.transmission.isManual
+        // Manual bikes get genuine top-end bonus proportional to good shift streak!
+        val manualTopEndBonus = if (isManual) 1.045f + (p.perfectShiftStreak * 0.014f) else 1.0f
+        val topSpeedMs = (stats.topSpeedKmh / 3.6f) * manualTopEndBonus * (if (p.nitroActiveTimer > 0f) 1.19f else 1.0f)
+        val baseAccelMs2 = 4.2f + stats.accelRating * 2.85f + stats.gripBonus * 2.9f
 
         var rpm = p.rpmNormalized
         var wheelie = p.wheelieAngleDeg
         var overRev = p.overRevTimer
 
-        val nitroMult = if (p.nitroActiveTimer > 0f) 1.55f else 1.0f
-        val boostMult = if (p.boostTimer > 0f) 1.26f else 1.0f
-        val launchMult = (1f + p.launchQualityBonus).coerceIn(0.85f, 1.30f)
+        val nitroMult = if (p.nitroActiveTimer > 0f) 1.48f else 1.0f
+        val boostMult = if (p.boostTimer > 0f) 1.32f else 1.0f
+        val launchMult = (1f + p.launchQualityBonus).coerceIn(0.84f, 1.32f)
 
         val accel = if (gasHeld) {
-            if (!bike.transmission.isManual) {
-                // Matic: smooth CVT acceleration, green zone RPM launch boost, over-rev causes wheelie!
+            if (!isManual) {
+                // MATIC: Strong CVT off-the-line launch (0..45m), tapers harder near top speed!
                 val targetRpm = if (p.speedMs < 9f) {
-                    0.70f + (stats.accelRating * 0.065f)
+                    0.70f + (stats.accelRating * 0.048f)
                 } else {
                     0.74f + (p.speedMs / topSpeedMs) * 0.24f
                 }
                 rpm += (targetRpm.coerceAtMost(0.99f) - rpm) * min(1f, dt * 4.5f)
 
-                val wheeliePenalty = if (wheelie > 11f) 0.82f else 1.0f
-                val cvtSpeedRatio = (1f - (p.speedMs / (topSpeedMs * 1.08f))).coerceIn(0.08f, 1.0f)
+                val wheeliePenalty = if (wheelie > 11f) 0.80f else 1.0f
+                val maticHoleShot = if (p.distanceM < 45f) 1.14f else 0.91f
+                val cvtTaper = (1f - (p.speedMs / (topSpeedMs * 1.03f))).coerceIn(0.06f, 1.0f)
 
-                val overRevLaunch = p.distanceM < 28f && rpm > snapshot.greenZoneHigh
+                val overRevLaunch = p.distanceM < 26f && rpm > snapshot.greenZoneHigh
                 if (overRevLaunch) {
                     if (wheelie < 10f && feedback == null && p.distanceM > 3f) {
-                        feedback = RaceFeedback("WHEELIE! RPM KEBABLASAN", FeedbackTone.WARN, 0.7f)
+                        feedback = RaceFeedback("WHEELIE! RPM TINGGI", FeedbackTone.WARN, 0.7f)
                     }
                     wheelie = min(19f, wheelie + dt * 26f)
                 } else {
                     wheelie = max(0f, wheelie - dt * (if (p.nitroActiveTimer > 0f) 4f else 14f))
                 }
-                baseAccelMs2 * (0.48f + 0.56f * cvtSpeedRatio) * nitroMult * boostMult * launchMult * wheeliePenalty
+                baseAccelMs2 * maticHoleShot * (0.45f + 0.58f * cvtTaper) * nitroMult * boostMult * launchMult * wheeliePenalty
             } else {
-                // Manual: 5-speed gearbox; green zone shifting boosts; staying in redline bogs!
+                // MANUAL / KOPLING: slightly softer 0..32m unless perfect start, dominates mid-to-top-end!
                 val gearRatio = when (p.gear) {
-                    1 -> 1.38f
-                    2 -> 1.15f
-                    3 -> 0.96f
-                    4 -> 0.81f
-                    else -> 0.69f
+                    1 -> 1.42f
+                    2 -> 1.22f
+                    3 -> 1.04f
+                    4 -> 0.89f
+                    else -> 0.78f
                 }
                 val gearCapMs = topSpeedMs * when (p.gear) {
-                    1 -> 0.29f
-                    2 -> 0.48f
+                    1 -> 0.28f
+                    2 -> 0.47f
                     3 -> 0.67f
-                    4 -> 0.85f
-                    else -> 1.02f
+                    4 -> 0.86f
+                    else -> 1.03f
                 }
 
-                val rpmGainRate = (0.62f + stats.accelRating * 0.09f) * gearRatio * (if (p.nitroActiveTimer > 0f) 1.25f else 1f)
-                rpm = min(1.0f, rpm + rpmGainRate * dt)
+                // Slightly quicker rev-up so shifting feels punchy & active!
+                val rpmGainRate = (0.58f + stats.accelRating * 0.085f) * gearRatio * (if (p.nitroActiveTimer > 0f) 1.25f else 1f)
+                val clutchFreeRev = if (clutchHeld) 1.4f else 1.0f
+                rpm = min(1.0f, rpm + rpmGainRate * clutchFreeRev * dt)
 
-                val isOverRevving = rpm > 0.94f && p.gear < 5
+                val isOverRevving = rpm > 0.945f && p.gear < 5
                 val overRevPenalty = if (isOverRevving) {
                     overRev += dt
-                    if (overRev > 0.25f && feedback == null) {
-                        feedback = RaceFeedback("MESIN MERAUNG! OPER GIGI!", FeedbackTone.BAD, 0.45f)
+                    if (overRev > 0.24f && feedback == null) {
+                        feedback = RaceFeedback("MERAUNG! OPER GIGI!", FeedbackTone.BAD, 0.45f)
                     }
-                    0.26f
+                    0.28f
                 } else {
                     overRev = max(0f, overRev - dt * 2f)
                     1.0f
                 }
 
-                val speedFactor = if (p.speedMs > gearCapMs && p.gear < 5) 0.12f else (1f - (p.speedMs / (topSpeedMs * 1.12f))).coerceIn(0.10f, 1.0f)
+                val manualHoleShot = if (p.distanceM < 32f) 0.96f else 1.12f
+                val streakBonus = 1f + p.perfectShiftStreak * 0.045f
+                val speedFactor = if (p.speedMs > gearCapMs && p.gear < 5) 0.14f else (1f - (p.speedMs / (topSpeedMs * 1.10f))).coerceIn(0.10f, 1.0f)
                 wheelie = max(0f, wheelie - dt * 16f)
-                baseAccelMs2 * gearRatio * (0.50f + 0.55f * speedFactor) * nitroMult * boostMult * launchMult * overRevPenalty
+
+                baseAccelMs2 * manualHoleShot * streakBonus * gearRatio * (0.48f + 0.56f * speedFactor) * nitroMult * boostMult * launchMult * overRevPenalty
             }
         } else {
-            // Engine braking / coasting
-            rpm = max(0.14f, rpm - dt * 1.4f)
+            // Holding clutch with no gas coasts freely; otherwise engine brake
+            rpm = max(0.14f, rpm - dt * 1.45f)
             wheelie = max(0f, wheelie - dt * 26f)
-            -max(1.8f, p.speedMs * 0.22f)
+            if (clutchHeld) -max(0.8f, p.speedMs * 0.08f) else -max(1.8f, p.speedMs * 0.22f)
         }
 
         val newSpeed = (p.speedMs + accel * dt).coerceIn(0f, topSpeedMs)
@@ -581,28 +719,85 @@ class RaceEngine(
             boostTimer = max(0f, p.boostTimer - dt),
             overRevTimer = overRev,
             maxSpeedKmh = newMaxKmh,
-            launchQualityBonus = if (newDist > 42f) p.launchQualityBonus * 0.96f else p.launchQualityBonus,
+            launchQualityBonus = if (newDist > 52f) p.launchQualityBonus * 0.96f else p.launchQualityBonus,
         ) to feedback
     }
 
     private fun stepOpponent(
         o: RacerState,
         setup: OpponentSetup,
+        distance: RaceDistance,
         dt: Float,
         raceTime: Float,
     ): RacerState {
-        // AI has subtle realistic launch delay
-        if (raceTime < 0.14f) return o
+        // Realistic human launch reaction delay
+        if (raceTime < setup.launchDelaySec) return o
 
-        val topSpeedMs = (setup.stats.topSpeedKmh / 3.6f) * setup.skillMultiplier
-        val baseAccel = (4.5f + setup.stats.accelRating * 2.95f) * setup.skillMultiplier
-        val ratio = (1f - (o.speedMs / (topSpeedMs * 1.06f))).coerceIn(0.10f, 1.0f)
+        var gear = o.gear
+        var rpm = o.rpmNormalized
+        var boostTimer = max(0f, o.boostTimer - dt)
+        var nitroActive = max(0f, o.nitroActiveTimer - dt)
+        var nitroUsed = o.nitroUsed
+        var flameTimer = max(0f, o.exhaustFlameTimer - dt)
+        var wheelie = max(0f, o.wheelieAngleDeg - dt * 15f)
+        var streak = o.perfectShiftStreak
 
-        // Small realistic manual shift dip for manual opponent bikes
-        val isShifting = setup.bike.transmission.isManual &&
-            ((raceTime in 1.6..1.72) || (raceTime in 3.2..3.32) || (raceTime in 4.9..5.02))
+        // AI fires nitro once mid-race
+        if (!nitroUsed && o.distanceM >= distance.meters * setup.nitroTriggerFraction) {
+            nitroUsed = true
+            nitroActive = 2.0f
+            flameTimer = 0.5f
+            wheelie = max(wheelie, 8f)
+        }
 
-        val accel = if (isShifting) baseAccel * 0.35f else baseAccel * (0.48f + 0.56f * ratio)
+        val isManual = setup.bike.transmission.isManual
+        val manualTopEnd = if (isManual) 1.04f + streak * 0.012f else 1.0f
+        val topSpeedMs = (setup.stats.topSpeedKmh / 3.6f) * setup.skillMultiplier * manualTopEnd * (if (nitroActive > 0f) 1.18f else 1.0f)
+        val baseAccel = (4.25f + setup.stats.accelRating * 2.82f) * setup.skillMultiplier
+
+        val nitroMult = if (nitroActive > 0f) 1.46f else 1.0f
+        val boostMult = if (boostTimer > 0f) 1.28f else 1.0f
+        val launchMult = (1f + setup.launchBonus).coerceIn(0.88f, 1.26f)
+
+        val accel = if (!isManual) {
+            val holeShot = if (o.distanceM < 45f) 1.13f else 0.92f
+            val cvtTaper = (1f - (o.speedMs / (topSpeedMs * 1.03f))).coerceIn(0.06f, 1.0f)
+            rpm = (0.58f + (o.speedMs / topSpeedMs) * 0.36f).coerceIn(0.25f, 0.96f)
+            baseAccel * holeShot * (0.45f + 0.58f * cvtTaper) * nitroMult * boostMult * launchMult
+        } else {
+            val gearRatio = when (gear) {
+                1 -> 1.40f
+                2 -> 1.20f
+                3 -> 1.03f
+                4 -> 0.88f
+                else -> 0.77f
+            }
+            val rpmGain = (0.55f + setup.stats.accelRating * 0.08f) * gearRatio
+            rpm = min(0.99f, rpm + rpmGain * dt)
+
+            // Human-like manual shift (mostly green zone, occasionally misses!)
+            if (gear < 5 && rpm >= nextAiShiftRpm) {
+                gear++
+                val nailedIt = Random.nextFloat() < setup.shiftAccuracy
+                if (nailedIt) {
+                    boostTimer = 0.70f
+                    streak = (streak + 1).coerceAtMost(4)
+                    flameTimer = 0.36f
+                } else {
+                    streak = 0
+                }
+                rpm = (rpm - 0.38f).coerceIn(0.32f, 0.66f)
+                nextAiShiftRpm = if (Random.nextFloat() < setup.shiftAccuracy) {
+                    0.74f + Random.nextFloat() * 0.13f // green zone
+                } else {
+                    0.92f + Random.nextFloat() * 0.06f // late shift miss!
+                }
+            }
+            val holeShot = if (o.distanceM < 32f) 0.96f else 1.10f
+            val factor = (1f - (o.speedMs / (topSpeedMs * 1.08f))).coerceIn(0.10f, 1.0f)
+            baseAccel * holeShot * (1f + streak * 0.038f) * gearRatio * (0.47f + 0.55f * factor) * nitroMult * boostMult * launchMult
+        }
+
         val newSpeed = (o.speedMs + accel * dt).coerceIn(0f, topSpeedMs)
         val newDist = o.distanceM + ((o.speedMs + newSpeed) * 0.5f) * dt
         val newWheelAngle = o.wheelAngleRad + (newSpeed * dt / 0.28f)
@@ -610,15 +805,21 @@ class RaceEngine(
         return o.copy(
             distanceM = newDist,
             speedMs = newSpeed,
-            rpmNormalized = (0.45f + (newSpeed / topSpeedMs) * 0.45f).coerceIn(0.2f, 0.95f),
+            gear = gear,
+            rpmNormalized = rpm,
             wheelAngleRad = newWheelAngle,
-            exhaustFlameTimer = if (isShifting) 0.2f else max(0f, o.exhaustFlameTimer - dt),
+            wheelieAngleDeg = wheelie,
+            exhaustFlameTimer = flameTimer,
+            nitroActiveTimer = nitroActive,
+            nitroUsed = nitroUsed,
+            boostTimer = boostTimer,
+            perfectShiftStreak = streak,
             maxSpeedKmh = max(o.maxSpeedKmh, newSpeed * 3.6f),
         )
     }
 
-    private fun estimateRemainingTime(o: RacerState, currentTime: Float): Float {
-        val rem = (RACE_DISTANCE_METERS - o.distanceM).coerceAtLeast(0.2f)
+    private fun estimateRemainingTime(o: RacerState, goalMeters: Float, currentTime: Float): Float {
+        val rem = (goalMeters - o.distanceM).coerceAtLeast(0.2f)
         val projSpeed = max(o.speedMs, 16f)
         return currentTime + (rem / projSpeed)
     }
@@ -648,5 +849,13 @@ class RaceEngine(
         val shake: Float,
         val text: String,
         val tone: FeedbackTone,
+        val streak: Int,
+    )
+
+    private data class AiPersona(
+        val skillMult: Float,
+        val launchDelay: Float,
+        val launchBonus: Float,
+        val shiftAcc: Float,
     )
 }
