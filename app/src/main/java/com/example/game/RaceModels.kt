@@ -3,6 +3,7 @@ package com.example.game
 import com.example.data.BikeColorOption
 import com.example.data.BikeDefinition
 import com.example.data.BikeUpgradeState
+import com.example.data.BikeVisualUpgrades
 import com.example.data.ComputedBikeStats
 import com.example.data.RaceDistance
 
@@ -31,6 +32,7 @@ data class RaceFeedback(
 
 enum class ParticleType {
     SMOKE,
+    TWO_STROKE_SMOKE,
     FLAME,
     NITRO_FLAME,
     SPARK,
@@ -53,11 +55,12 @@ data class OpponentSetup(
     val color: BikeColorOption,
     val upgrades: BikeUpgradeState,
     val stats: ComputedBikeStats,
+    val visualUpgrades: BikeVisualUpgrades,
     val skillMultiplier: Float,
     val launchDelaySec: Float,
     val launchBonus: Float,
-    val shiftAccuracy: Float, // probability AI hits green zone shift
-    val nitroTriggerFraction: Float, // 0..1 of race distance where AI fires nitro
+    val shiftAccuracy: Float,
+    val nitroTriggerFraction: Float,
     val rewardCoinsWin: Int,
     val rewardCoinsLose: Int,
 ) {
@@ -65,7 +68,7 @@ data class OpponentSetup(
         get() = upgrades.displaySpecLabel(bike)
 
     val labelText: String
-        get() = "${bike.shortName} (${bike.ccLabel}) • $specLabel"
+        get() = "${bike.shortName} (${stats.effectiveCc}cc) • $specLabel"
 }
 
 data class RacerState(
@@ -96,7 +99,11 @@ data class RaceResult(
     val opponentTimeSec: Float,
     val timeDiffSec: Float,
     val maxSpeedKmh: Float,
-    val coinsEarned: Int,
+    val racePrizeCoins: Int,
+    val betCoins: Int,
+    /** On win: +(bet * 2) returned on top of deducted stake. On loss/false start: -bet lost! */
+    val betPayoutDelta: Int,
+    val coinsCreditedAtFinish: Int,
     val isNewBestTime: Boolean,
 )
 
@@ -105,12 +112,14 @@ data class RaceSnapshot(
     val phase: RacePhase = RacePhase.INTRO,
     val countdownTimer: Float = 0f,
     val raceTimeSec: Float = 0f,
+    val betCoins: Int = 0,
     val player: RacerState = RacerState(),
     val opponent: RacerState = RacerState(),
     val opponentSetup: OpponentSetup,
     val playerBike: BikeDefinition,
     val playerColor: BikeColorOption,
     val playerStats: ComputedBikeStats,
+    val playerVisualUpgrades: BikeVisualUpgrades = BikeVisualUpgrades(),
     val playerSpecLabel: String = "Standar",
     val isGasHeld: Boolean = false,
     val isGeberHeld: Boolean = false,
@@ -122,4 +131,7 @@ data class RaceSnapshot(
     val result: RaceResult? = null,
     val greenZoneLow: Float = 0.62f,
     val greenZoneHigh: Float = 0.85f,
-)
+) {
+    val currentRpmValue: Int
+        get() = (player.rpmNormalized * playerStats.rpmLimit).toInt()
+}

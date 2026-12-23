@@ -278,6 +278,7 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
                     showHeadlightBeam = true,
                     showRider = true,
                     isOpponent = true,
+                    visualUpgrades = snapshot.opponentSetup.visualUpgrades,
                 ),
             )
         }
@@ -302,6 +303,7 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
                 showHeadlightBeam = true,
                 showRider = true,
                 isOpponent = false,
+                visualUpgrades = snapshot.playerVisualUpgrades,
             ),
         )
 
@@ -519,6 +521,7 @@ private fun DrawScope.drawParticles(
         val sy = laneGroundY - p.y * scale
         val c = when (p.type) {
             ParticleType.SMOKE -> Color(0xFFCBD5E1).copy(alpha = alpha * 0.34f)
+            ParticleType.TWO_STROKE_SMOKE -> Color(0xFFBFDBFE).copy(alpha = alpha * 0.50f)
             ParticleType.FLAME -> Color(0xFFFF7A00).copy(alpha = alpha * 0.85f)
             ParticleType.NITRO_FLAME -> Color(0xFF00E5FF).copy(alpha = alpha * 0.9f)
             ParticleType.SPARK -> Color(0xFFFDE047).copy(alpha = alpha)

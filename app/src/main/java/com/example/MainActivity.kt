@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
                         onBikePageChanged = viewModel::setBrowsingBikeIndex,
                         onSelectColor = viewModel::selectBikeColor,
                         onSelectDistance = viewModel::selectDistance,
+                        onRedeemCode = viewModel::redeemSecretCode,
                         onBuyOrEquip = viewModel::buyOrEquipBrowsingBike,
                         onOpenWorkshop = viewModel::openWorkshop,
                         onStartRace = { viewModel.startNewRace() },
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
                     AppScreen.RACE -> RaceScreen(
                         snapshot = raceSnapshot,
+                        playerCoins = uiState.progress.coins,
                         muted = uiState.progress.muted,
                         bestTimeForDistance = uiState.progress.bestTimeFor(
                             raceSnapshot.playerBike.id,
@@ -65,6 +67,7 @@ class MainActivity : ComponentActivity() {
                         onScreenActiveChanged = viewModel::onRaceScreenActive,
                         onStepFrame = viewModel::stepRaceFrame,
                         onSelectDistance = viewModel::selectDistance,
+                        onSelectBet = viewModel::setRaceBet,
                         onBeginCountdown = viewModel::beginCountdown,
                         onGasHeldChanged = viewModel::setGasHeld,
                         onGeberHeldChanged = viewModel::setGeberHeld,

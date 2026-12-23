@@ -30,6 +30,7 @@ class SoundEngine {
     @Volatile private var targetNitroActive: Boolean = false
     @Volatile private var targetEngineVolume: Float = 0f
     @Volatile private var targetIsManual: Boolean = false
+    @Volatile private var targetIsTwoStroke: Boolean = false
 
     private val engineRunning = AtomicBoolean(false)
     private var engineThread: Thread? = null
@@ -105,12 +106,12 @@ class SoundEngine {
                             continue
                         }
 
-                        // Firing frequency mapped to authentic single-cylinder 4-stroke motorcycle sound
-                        // Manual bikes rev sharper/higher; matic has smoother drone
-                        val baseHz = if (manualBike) {
-                            42.0 + smoothedRpm * 165.0 + (if (nitroOn) 24.0 else 0.0)
-                        } else {
-                            38.0 + smoothedRpm * 132.0 + (if (nitroOn) 20.0 else 0.0)
+                        val twoStroke = targetIsTwoStroke
+                        // Firing frequency mapped to authentic 4-stroke or sharper 2-stroke motorcycle sound
+                        val baseHz = when {
+                            twoStroke -> 68.0 + smoothedRpm * 215.0 + (if (nitroOn) 28.0 else 0.0)
+                            manualBike -> 42.0 + smoothedRpm * 168.0 + (if (nitroOn) 24.0 else 0.0)
+                            else -> 38.0 + smoothedRpm * 135.0 + (if (nitroOn) 20.0 else 0.0)
                         }
 
                         // Idle "brebet" subtle modulation at low RPM
@@ -178,12 +179,14 @@ class SoundEngine {
         gasActive: Boolean,
         nitroActive: Boolean,
         isManual: Boolean,
+        isTwoStroke: Boolean = false,
         active: Boolean,
     ) {
         targetRpm = rpmNormalized
         targetGasActive = gasActive
         targetNitroActive = nitroActive
         targetIsManual = isManual
+        targetIsTwoStroke = isTwoStroke
         targetEngineVolume = if (active && !isMuted) {
             when {
                 nitroActive -> 1.0f

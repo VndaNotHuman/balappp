@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -88,11 +90,13 @@ import kotlin.math.sin
 @Composable
 fun RaceScreen(
     snapshot: RaceSnapshot,
+    playerCoins: Int,
     muted: Boolean,
     bestTimeForDistance: Float?,
     onScreenActiveChanged: (Boolean) -> Unit,
     onStepFrame: (Float) -> Unit,
     onSelectDistance: (RaceDistance) -> Unit,
+    onSelectBet: (Int) -> Unit,
     onBeginCountdown: () -> Unit,
     onGasHeldChanged: (Boolean) -> Unit,
     onGeberHeldChanged: (Boolean) -> Unit,
@@ -276,11 +280,13 @@ fun RaceScreen(
                 ) {
                     ArcTachometer(
                         rpm = snapshot.player.rpmNormalized,
+                        rpmValue = snapshot.currentRpmValue,
+                        rpmLimit = snapshot.playerStats.rpmLimit,
                         greenLow = snapshot.greenZoneLow,
                         greenHigh = snapshot.greenZoneHigh,
                         gearText = if (isManual) "${snapshot.player.gear}" else "CVT",
                         isManual = isManual,
-                        modifier = Modifier.size(112.dp),
+                        modifier = Modifier.size(118.dp),
                     )
 
                     Column(modifier = Modifier.padding(bottom = 8.dp)) {
@@ -540,38 +546,40 @@ fun RaceScreen(
                 }
             }
 
-            // ── PRE-RACE INTRO CARD (Opponent "XX Free" + Distance/Map Selector) ──
+            // ── PRE-RACE INTRO CARD (Opponent "XX Free" + Distance + Betting) ──
             if (snapshot.phase == RacePhase.INTRO) {
                 Surface(
                     color = Color(0xEC0B101D),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .width(460.dp)
+                        .width(490.dp)
                         .border(1.5.dp, SodiumAmber.copy(alpha = 0.75f), RoundedCornerShape(20.dp)),
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
                             text = "${snapshot.distance.mapName.uppercase()} • ${snapshot.distance.label}",
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = NitroCyan,
                             letterSpacing = 1.sp,
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = "Lawan: ${snapshot.opponentSetup.labelText}",
-                            fontSize = 19.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Black,
                             color = Color.White,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -582,11 +590,11 @@ fun RaceScreen(
                             )
                             Text("•", color = TextSecondary)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = CoinGold, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = CoinGold, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(3.dp))
                                 Text(
                                     text = "+${formatCoins(snapshot.opponentSetup.rewardCoinsWin)}",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     color = CoinGold,
                                     fontWeight = FontWeight.Black,
                                 )
@@ -603,9 +611,9 @@ fun RaceScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
 
-                        // Distance selector chips right before start!
+                        // Distance selector chips
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -617,7 +625,7 @@ fun RaceScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(40.dp)
+                                        .height(36.dp)
                                         .border(
                                             width = 1.dp,
                                             color = if (active) NitroCyan else NightBorder,
@@ -631,7 +639,7 @@ fun RaceScreen(
                                         Text(
                                             text = dist.label,
                                             fontWeight = FontWeight.Black,
-                                            fontSize = 12.sp,
+                                            fontSize = 11.sp,
                                             color = if (active) Color(0xFF001C26) else Color.White,
                                         )
                                     }
@@ -639,18 +647,123 @@ fun RaceScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = snapshot.distance.hint,
-                            fontSize = 11.sp,
-                            color = TextSecondary,
+                        Spacer(Modifier.height(8.dp))
+
+                        // Mode Taruhan (0, 1.000, 5.000, 10.000, SEMUA)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "MODE TARUHAN (Menang 2x)",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = SodiumAmber,
+                                letterSpacing = 0.6.sp,
+                            )
+                            Text(
+                                text = "Koin: ${formatCoins(playerCoins)}",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = CoinGold,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        val betOptions = listOf(
+                            0 to "0",
+                            1_000 to "1.000",
+                            5_000 to "5.000",
+                            10_000 to "10.000",
+                            playerCoins.coerceAtLeast(0) to "SEMUA",
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            betOptions.forEach { (amount, label) ->
+                                val isAllIn = label == "SEMUA"
+                                val enabled = if (isAllIn) playerCoins > 0 else amount <= playerCoins
+                                val active = if (isAllIn) {
+                                    playerCoins > 0 && snapshot.betCoins == playerCoins
+                                } else {
+                                    snapshot.betCoins == amount
+                                }
+                                Surface(
+                                    color = when {
+                                        active -> SodiumAmber
+                                        enabled -> Color(0xFF151E30)
+                                        else -> Color(0xFF0E1320)
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .border(
+                                            width = 1.dp,
+                                            color = when {
+                                                active -> SodiumAmber
+                                                enabled -> NightBorder
+                                                else -> NightBorder.copy(alpha = 0.4f)
+                                            },
+                                            shape = RoundedCornerShape(9.dp),
+                                        )
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .clickable(enabled = enabled) { onSelectBet(amount) }
+                                        .testTag("intro_bet_${label.lowercase()}"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = label,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 11.sp,
+                                            color = when {
+                                                active -> Color(0xFF1A1000)
+                                                enabled -> Color.White
+                                                else -> TextSecondary.copy(alpha = 0.4f)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    color = if (snapshot.betCoins > 0) Color(0x28FFB300) else Color(0x18FFFFFF),
+                                    shape = RoundedCornerShape(8.dp),
+                                )
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Taruhan: ${formatCoins(snapshot.betCoins)} Koin",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                color = if (snapshot.betCoins > 0) CoinGold else TextSecondary,
+                            )
+                            Text(
+                                text = if (snapshot.betCoins > 0) {
+                                    "Total Menang: +${formatCoins(snapshot.opponentSetup.rewardCoinsWin + snapshot.betCoins * 2)}"
+                                } else {
+                                    snapshot.distance.hint
+                                },
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (snapshot.betCoins > 0) TachGreen else TextSecondary,
+                            )
+                        }
 
                         Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = onBeginCountdown,
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(46.dp)
                                 .testTag("begin_countdown_button"),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SodiumAmber,
@@ -688,7 +801,9 @@ fun RaceScreen(
                         .border(2.dp, accentColor, RoundedCornerShape(22.dp)),
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp),
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 22.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
@@ -735,6 +850,14 @@ fun RaceScreen(
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
                             )
+                            if (result.betCoins > 0) {
+                                Spacer(Modifier.height(8.dp))
+                                ResultStat(
+                                    "Taruhan Hangus",
+                                    "-${formatCoins(result.betCoins)} Koin",
+                                    RedlineCrimson,
+                                )
+                            }
                         } else {
                             val diffSign = if (result.timeDiffSec <= 0f) "-" else "+"
                             Row(
@@ -755,7 +878,22 @@ fun RaceScreen(
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                             ) {
                                 ResultStat("Top Speed", "${result.maxSpeedKmh.toInt()} km/j", NitroCyan)
-                                ResultStat("Hadiah Koin", "+${formatCoins(result.coinsEarned)}", CoinGold)
+                                ResultStat("Hadiah Balap", "+${formatCoins(result.racePrizeCoins)}", CoinGold)
+                                if (result.betCoins > 0) {
+                                    if (result.won) {
+                                        ResultStat(
+                                            "Taruhan (2x)",
+                                            "+${formatCoins(result.betPayoutDelta)}",
+                                            TachGreen,
+                                        )
+                                    } else {
+                                        ResultStat(
+                                            "Taruhan Kalah",
+                                            "-${formatCoins(result.betCoins)}",
+                                            RedlineCrimson,
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -810,6 +948,8 @@ fun RaceScreen(
 @Composable
 private fun ArcTachometer(
     rpm: Float,
+    rpmValue: Int,
+    rpmLimit: Int,
     greenLow: Float,
     greenHigh: Float,
     gearText: String,
@@ -900,13 +1040,14 @@ private fun ArcTachometer(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(top = 48.dp),
+            modifier = Modifier.padding(top = 44.dp),
         ) {
             Text(
                 text = gearText,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Black,
-                fontSize = if (isManual) 22.sp else 13.sp,
+                fontSize = if (isManual) 21.sp else 13.sp,
+                lineHeight = 20.sp,
                 color = when {
                     inRed -> RedlineCrimson
                     inGreen -> TachGreen
@@ -914,9 +1055,18 @@ private fun ArcTachometer(
                 },
             )
             Text(
-                text = "RPM",
-                fontSize = 9.sp,
+                text = "${formatCoins((rpmValue / 100) * 100)}",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                lineHeight = 11.sp,
+                color = SodiumAmber,
+            )
+            Text(
+                text = "/${rpmLimit / 1000}k",
+                fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,
+                lineHeight = 9.sp,
                 color = TextSecondary,
             )
         }

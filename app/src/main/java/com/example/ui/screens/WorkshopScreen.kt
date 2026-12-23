@@ -197,50 +197,63 @@ fun WorkshopScreen(
                                 bike = bike,
                                 colorOption = color,
                                 idlePhase = idlePhase,
+                                visualUpgrades = upgrades.visualUpgradesFor(bike),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(128.dp)
+                                    .height(126.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color(0xFF0A0F1D)),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(7.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "${upgrades.displaySpecLabel(bike)} • ${bike.ccLabel}",
+                                    text = "${upgrades.displaySpecLabel(bike)} • ${stats.effectiveCc}cc",
                                     color = SodiumAmber,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = bike.transmission.label,
+                                    text = if (bike.isTwoStroke) "2-TAK" else bike.transmission.label,
                                     color = NitroCyan,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
+                            Text(
+                                text = "Piston ${"%.1f".format(stats.effectiveBoreMm)}mm • Limit ${formatCoins(stats.rpmLimit)} RPM",
+                                color = TextSecondary,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             Spacer(Modifier.height(6.dp))
                             StatBarRow(
                                 label = "Top Speed",
                                 valueText = "${stats.topSpeedKmh.toInt()} km/j",
-                                progress = ((stats.topSpeedKmh - 80f) / 118f).coerceIn(0.08f, 1f),
+                                progress = ((stats.topSpeedKmh - 80f) / 130f).coerceIn(0.08f, 1f),
                                 barColor = NitroCyan,
                             )
                             Spacer(Modifier.height(5.dp))
                             StatBarRow(
                                 label = "Akselerasi",
                                 valueText = "${(stats.accelRating * 32).toInt()}",
-                                progress = (stats.accelRating / 2.8f).coerceIn(0.08f, 1f),
+                                progress = (stats.accelRating / 2.9f).coerceIn(0.08f, 1f),
                                 barColor = TachGreen,
                             )
                             Spacer(Modifier.height(5.dp))
                             StatBarRow(
                                 label = "Tenaga",
                                 valueText = "${"%.1f".format(stats.powerHp)} HP",
-                                progress = (stats.powerHp / 39f).coerceIn(0.08f, 1f),
+                                progress = (stats.powerHp / 42f).coerceIn(0.08f, 1f),
                                 barColor = SodiumAmber,
                             )
                         }
@@ -311,14 +324,16 @@ fun WorkshopScreen(
                                             color = Color.White,
                                         )
                                         if (nextSpec != null) {
+                                            val nextUp = upgrades.copy(engineSpecTier = nextSpec.tier)
+                                            val nextCc = nextUp.effectiveCc(bike)
                                             Text(
-                                                text = "Berikutnya: ${nextSpec.displayName} (+${nextSpec.speedBonusKmh.toInt() - upgrades.engineSpec.speedBonusKmh.toInt()} km/j)",
+                                                text = "Berikutnya: ${nextSpec.displayName} → ${nextCc}cc (+${nextSpec.speedBonusKmh.toInt() - upgrades.engineSpec.speedBonusKmh.toInt()} km/j)",
                                                 fontSize = 11.sp,
                                                 color = TachGreen,
                                             )
                                         } else {
                                             Text(
-                                                text = "Sudah mentok spek paling gahar!",
+                                                text = "Sudah mentok spek paling gahar (${stats.effectiveCc}cc)!",
                                                 fontSize = 11.sp,
                                                 color = TachGreen,
                                             )
@@ -401,7 +416,7 @@ fun WorkshopScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = part.displayName,
+                                            text = part.titleFor(bike),
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = Color.White,
@@ -430,10 +445,20 @@ fun WorkshopScreen(
                                             }
                                         }
                                     }
+                                    val detailText = if (part == UpgradePart.KARBU_ECU) {
+                                        val currLim = upgrades.rpmLimit()
+                                        if (isMax) {
+                                            "Limit RPM: MAX ${formatCoins(currLim)} RPM • Zona hijau naik"
+                                        } else {
+                                            "Limit RPM: ${formatCoins(currLim)} → ${formatCoins(currLim + 1000)} RPM"
+                                        }
+                                    } else {
+                                        part.description
+                                    }
                                     Text(
-                                        text = part.description,
+                                        text = detailText,
                                         fontSize = 11.sp,
-                                        color = TextSecondary,
+                                        color = if (part == UpgradePart.KARBU_ECU) SodiumAmber else TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )

@@ -104,24 +104,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(noticeMessage = null) }
     }
 
+    /**
+     * Secret coin redeem handler. Never exposes or hints at the code on failure.
+     */
+    fun redeemSecretCode(code: String) {
+        if (code.trim().equals("BALAPKAYA", ignoreCase = true)) {
+            soundEngine.playUpgrade()
+            _uiState.update { state ->
+                val updated = state.progress.copy(coins = state.progress.coins + 100_000)
+                storage.save(updated)
+                state.copy(progress = updated, noticeMessage = "+100.000 Koin diterima!")
+            }
+        }
+    }
+
     fun selectDistance(distance: RaceDistance) {
         _uiState.update { state ->
             val updated = state.progress.copy(selectedDistanceKey = distance.key)
             storage.save(updated)
             state.copy(progress = updated)
         }
-        // If currently on pre-race INTRO banner, refresh opponent & rewards for this distance!
         if (_uiState.value.screen == AppScreen.RACE) {
             val bike = _raceSnapshot.value.playerBike
             val state = _uiState.value
+            val prevBet = _raceSnapshot.value.betCoins.coerceAtMost(state.progress.coins)
             _raceSnapshot.value = raceEngine.newRaceSnapshot(
                 playerBike = bike,
                 playerColor = state.colorOf(bike),
                 playerUpgrades = state.upgradesOf(bike.id),
                 distance = distance,
                 bestTimeForBikeAndDist = state.progress.bestTimeFor(bike.id, distance),
+                betCoins = prevBet,
             )
         }
+    }
+
+    fun setRaceBet(amount: Int) {
+        val maxCoins = _uiState.value.progress.coins
+        val clamped = amount.coerceIn(0, maxCoins)
+        _raceSnapshot.update { it.copy(betCoins = clamped) }
     }
 
     fun toggleMute() {
@@ -209,7 +230,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         soundEngine.playUpgrade()
+        val bike = BikeCatalog.byId(bikeId)
         val updatedUp = currentUp.withEngineTier(nextTier)
+        val newCc = updatedUp.effectiveCc(bike)
         val updatedProgress = state.progress.copy(
             coins = state.progress.coins - nextSpec.upgradeCost,
             upgradesByBike = state.progress.upgradesByBike + (bikeId to updatedUp),
@@ -218,7 +241,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 progress = updatedProgress,
-                noticeMessage = "Mesin naik ke ${updatedUp.displaySpecLabel(BikeCatalog.byId(bikeId))}!",
+                noticeMessage = "${updatedUp.displaySpecLabel(bike)} (${newCc}cc)!",
             )
         }
     }
@@ -226,6 +249,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun upgradePart(bikeId: String, part: UpgradePart) {
         val state = _uiState.value
         if (!state.isOwned(bikeId)) return
+        val bike = BikeCatalog.byId(bikeId)
         val currentUp = state.upgradesOf(bikeId)
         val currentLvl = currentUp.levelOf(part)
         if (currentLvl >= 5) return
@@ -233,7 +257,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (state.progress.coins < cost) {
             soundEngine.playFalseStart()
             _uiState.update {
-                it.copy(noticeMessage = "Koin kurang buat upgrade ${part.displayName}!")
+                it.copy(noticeMessage = "Koin kurang buat upgrade ${part.titleFor(bike)}!")
             }
             return
         }
@@ -244,10 +268,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             upgradesByBike = state.progress.upgradesByBike + (bikeId to updatedUp),
         )
         storage.save(updatedProgress)
+        val extraMsg = if (part == UpgradePart.KARBU_ECU) {
+            " • Limit ${formatCoins(updatedUp.rpmLimit())} RPM"
+        } else ""
         _uiState.update {
             it.copy(
                 progress = updatedProgress,
-                noticeMessage = "${part.displayName} naik ke Lv.${currentLvl + 1}!",
+                noticeMessage = "${part.titleFor(bike)} naik ke Lv.${currentLvl + 1}$extraMsg!",
             )
         }
     }
@@ -265,7 +292,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             state.progress.copy(selectedBikeId = bike.id).also { storage.save(it) }
         } else state.progress
 
-        _raceSnapshot.value = raceEngine.newRaceSnapshot(bike, color, upgrades, distance, bestTime)
+        _raceSnapshot.value = raceEngine.newRaceSnapshot(bike, color, upgrades, distance, bestTime, betCoins = 0)
         _uiState.update {
             it.copy(
                 screen = AppScreen.RACE,
@@ -280,7 +307,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(screen = AppScreen.GARAGE, noticeMessage = null) }
     }
 
-    // Audio lifecycle helpers
     fun onRaceScreenActive(active: Boolean) {
         if (active) {
             soundEngine.startEngineLoop()
@@ -299,10 +325,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Race controls
     fun beginCountdown() {
+        val state = _uiState.value
+        val stake = _raceSnapshot.value.betCoins.coerceIn(0, state.progress.coins)
+        // Deduct bet stake cleanly when race begins; win returns prize + stake*2!
+        if (stake > 0) {
+            val deducted = state.progress.copy(coins = (state.progress.coins - stake).coerceAtLeast(0))
+            storage.save(deducted)
+            _uiState.update { it.copy(progress = deducted) }
+        }
         soundEngine.startEngineLoop()
-        _raceSnapshot.update { raceEngine.startCountdown(it) }
+        _raceSnapshot.update { raceEngine.startCountdown(it, stake) }
     }
 
     fun setGasHeld(held: Boolean) {
@@ -332,7 +365,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun handleRaceCompleted(result: RaceResult, racedBike: BikeDefinition) {
         _uiState.update { state ->
             var updated = state.progress.copy(
-                coins = state.progress.coins + result.coinsEarned,
+                coins = (state.progress.coins + result.coinsCreditedAtFinish).coerceAtLeast(0),
                 wins = state.progress.wins + if (result.won) 1 else 0,
                 losses = state.progress.losses + if (!result.won) 1 else 0,
             )

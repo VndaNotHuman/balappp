@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import com.example.data.BikeBodyStyle
 import com.example.data.BikeColorOption
 import com.example.data.BikeDefinition
+import com.example.data.BikeVisualUpgrades
 import com.example.data.WheelStyle
 import kotlin.math.PI
 import kotlin.math.cos
@@ -23,12 +24,13 @@ import kotlin.math.sin
 data class BikePose(
     val wheelAngleRad: Float = 0f,
     val wheelieAngleDeg: Float = 0f,
-    val riderLean: Float = 0.25f, // 0 upright .. 1 tucked
-    val exhaustFlameIntensity: Float = 0f, // 0..1
+    val riderLean: Float = 0.25f,
+    val exhaustFlameIntensity: Float = 0f,
     val nitroActive: Boolean = false,
     val showHeadlightBeam: Boolean = true,
     val showRider: Boolean = true,
     val isOpponent: Boolean = false,
+    val visualUpgrades: BikeVisualUpgrades = BikeVisualUpgrades(),
 )
 
 private data class BikeGeometry(
@@ -55,11 +57,41 @@ private fun geometryFor(style: BikeBodyStyle): BikeGeometry = when (style) {
         exhaustTipX = -68f, exhaustTipY = -27f, headlightX = 52f, headlightY = -62f,
         taillightX = -60f, taillightY = -50f,
     )
+    BikeBodyStyle.MIO_KARBU -> BikeGeometry(
+        rearAxleX = -45f, frontAxleX = 47f, wheelRadius = 20.5f,
+        seatY = -48f, handleX = 32f, handleY = -73f, footX = 4f, footY = -20f,
+        exhaustTipX = -67f, exhaustTipY = -26f, headlightX = 50f, headlightY = -61f,
+        taillightX = -58f, taillightY = -49f,
+    )
+    BikeBodyStyle.MIO_J -> BikeGeometry(
+        rearAxleX = -47f, frontAxleX = 49f, wheelRadius = 21f,
+        seatY = -49f, handleX = 34f, handleY = -74f, footX = 5f, footY = -20f,
+        exhaustTipX = -69f, exhaustTipY = -27f, headlightX = 54f, headlightY = -61f,
+        taillightX = -61f, taillightY = -51f,
+    )
     BikeBodyStyle.SUPRA_KPH -> BikeGeometry(
         rearAxleX = -52f, frontAxleX = 52f, wheelRadius = 23f,
         seatY = -51f, handleX = 34f, handleY = -76f, footX = -4f, footY = -20f,
         exhaustTipX = -75f, exhaustTipY = -28f, headlightX = 50f, headlightY = -67f,
         taillightX = -66f, taillightY = -53f,
+    )
+    BikeBodyStyle.VEGA_R -> BikeGeometry(
+        rearAxleX = -50f, frontAxleX = 51f, wheelRadius = 22f,
+        seatY = -50f, handleX = 33f, handleY = -74f, footX = -4f, footY = -20f,
+        exhaustTipX = -72f, exhaustTipY = -27f, headlightX = 51f, headlightY = -64f,
+        taillightX = -64f, taillightY = -52f,
+    )
+    BikeBodyStyle.JUPITER_Z -> BikeGeometry(
+        rearAxleX = -52f, frontAxleX = 53f, wheelRadius = 22.5f,
+        seatY = -51f, handleX = 35f, handleY = -75f, footX = -5f, footY = -21f,
+        exhaustTipX = -75f, exhaustTipY = -29f, headlightX = 55f, headlightY = -62f,
+        taillightX = -66f, taillightY = -54f,
+    )
+    BikeBodyStyle.F1ZR -> BikeGeometry(
+        rearAxleX = -52f, frontAxleX = 53f, wheelRadius = 22f,
+        seatY = -52f, handleX = 35f, handleY = -74f, footX = -6f, footY = -21f,
+        exhaustTipX = -77f, exhaustTipY = -33f, headlightX = 54f, headlightY = -63f,
+        taillightX = -67f, taillightY = -54f,
     )
     BikeBodyStyle.SATRIA_FU -> BikeGeometry(
         rearAxleX = -53f, frontAxleX = 56f, wheelRadius = 22f,
@@ -91,16 +123,35 @@ private fun geometryFor(style: BikeBodyStyle): BikeGeometry = when (style) {
         exhaustTipX = -77f, exhaustTipY = -29f, headlightX = 63f, headlightY = -58f,
         taillightX = -70f, taillightY = -55f,
     )
+    BikeBodyStyle.AEROX -> BikeGeometry(
+        rearAxleX = -58f, frontAxleX = 60f, wheelRadius = 25f,
+        seatY = -54f, handleX = 38f, handleY = -78f, footX = 7f, footY = -22f,
+        exhaustTipX = -82f, exhaustTipY = -34f, headlightX = 68f, headlightY = -56f,
+        taillightX = -77f, taillightY = -58f,
+    )
+    BikeBodyStyle.NMAX -> BikeGeometry(
+        rearAxleX = -61f, frontAxleX = 64f, wheelRadius = 25f,
+        seatY = -52f, handleX = 39f, handleY = -81f, footX = 14f, footY = -21f,
+        exhaustTipX = -85f, exhaustTipY = -31f, headlightX = 70f, headlightY = -57f,
+        taillightX = -80f, taillightY = -54f,
+    )
     BikeBodyStyle.PCX -> BikeGeometry(
         rearAxleX = -62f, frontAxleX = 66f, wheelRadius = 25f,
         seatY = -51f, handleX = 40f, handleY = -80f, footX = 16f, footY = -21f,
         exhaustTipX = -87f, exhaustTipY = -32f, headlightX = 72f, headlightY = -56f,
         taillightX = -82f, taillightY = -53f,
     )
+    BikeBodyStyle.RX_KING -> BikeGeometry(
+        rearAxleX = -57f, frontAxleX = 59f, wheelRadius = 24f,
+        seatY = -55f, handleX = 34f, handleY = -80f, footX = -8f, footY = -23f,
+        exhaustTipX = -86f, exhaustTipY = -31f, headlightX = 59f, headlightY = -66f,
+        taillightX = -75f, taillightY = -56f,
+    )
 }
 
 /**
- * Draws any of the 8 Indonesian motorcycles facing right, with ground contact at (centerX, groundY).
+ * Draws any of the 16 Indonesian motorcycles facing right, with visual part upgrades
+ * (knalpot shape & titanium blue tint, racing rim color, wider tire + sidewall lettering).
  */
 fun DrawScope.drawDetailedBike(
     bike: BikeDefinition,
@@ -111,13 +162,14 @@ fun DrawScope.drawDetailedBike(
     pose: BikePose,
 ) {
     val g = geometryFor(bike.bodyStyle)
+    val vis = pose.visualUpgrades
     val primary = colorOption.primaryColor
     val accent = colorOption.accentColor
     val primaryLight = lightenColor(primary, 0.28f)
     val primaryDark = darkenColor(primary, 0.34f)
     val bodyBrush = Brush.verticalGradient(listOf(primaryLight, primary, primaryDark))
 
-    // Soft elliptical ground shadow beneath the bike
+    // Ground shadow
     drawOval(
         color = Color(0x88000000),
         topLeft = Offset(centerX + (g.rearAxleX - g.wheelRadius * 1.15f) * scale, groundY - 5f * scale),
@@ -127,12 +179,11 @@ fun DrawScope.drawDetailedBike(
     withTransform({
         translate(left = centerX, top = groundY)
         scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
-        // Rotate around rear axle for wheelie!
         if (pose.wheelieAngleDeg > 0.2f) {
             rotate(degrees = -pose.wheelieAngleDeg, pivot = Offset(g.rearAxleX, -g.wheelRadius))
         }
     }) {
-        // Headlight volumetric night beam
+        // Headlight volumetric beam
         if (pose.showHeadlightBeam) {
             val beamColor = if (pose.isOpponent) Color(0x38FFF1B0) else Color(0x46E6F7FF)
             val beamPath = Path().apply {
@@ -152,28 +203,33 @@ fun DrawScope.drawDetailedBike(
             )
         }
 
-        // Front & Rear Wheels
-        drawWheel(g.rearAxleX, -g.wheelRadius, g.wheelRadius, bike.wheelStyle, pose.wheelAngleRad, isFront = false)
-        drawWheel(g.frontAxleX, -g.wheelRadius, g.wheelRadius, bike.wheelStyle, pose.wheelAngleRad, isFront = true)
+        // Front & Rear Wheels with visible Rim Color & Tire Width/Sidewall upgrades!
+        drawWheel(g.rearAxleX, -g.wheelRadius, g.wheelRadius, bike.wheelStyle, pose.wheelAngleRad, isFront = false, vis = vis)
+        drawWheel(g.frontAxleX, -g.wheelRadius, g.wheelRadius, bike.wheelStyle, pose.wheelAngleRad, isFront = true, vis = vis)
 
-        // Front telescopic fork & rear shockbreaker
-        val forkColor = if (bike.bodyStyle == BikeBodyStyle.MX_KING) Color(0xFFE5B339) else Color(0xFF94A3B8)
+        // Front telescopic fork
+        val forkColor = if (bike.bodyStyle == BikeBodyStyle.MX_KING || bike.bodyStyle == BikeBodyStyle.AEROX) {
+            Color(0xFFE5B339)
+        } else {
+            Color(0xFF94A3B8)
+        }
         drawLine(
             color = forkColor,
             start = Offset(g.frontAxleX - 2f, -g.wheelRadius),
             end = Offset(g.handleX + 8f, g.handleY + 12f),
-            strokeWidth = if (bike.bodyStyle == BikeBodyStyle.PCX || bike.bodyStyle == BikeBodyStyle.MX_KING) 6.5f else 5.2f,
+            strokeWidth = if (bike.bodyStyle == BikeBodyStyle.PCX || bike.bodyStyle == BikeBodyStyle.NMAX || bike.bodyStyle == BikeBodyStyle.AEROX) 6.5f else 5.2f,
             cap = StrokeCap.Round,
         )
-        // Rear shock
+
+        // Rear shockbreaker
         drawLine(
-            color = Color(0xFFD93848),
+            color = if (vis.rimLevel >= 3) Color(0xFFF59E0B) else Color(0xFFD93848),
             start = Offset(g.rearAxleX + 4f, -g.wheelRadius - 2f),
             end = Offset(g.rearAxleX + 14f, g.seatY + 12f),
             strokeWidth = 4.6f,
             cap = StrokeCap.Round,
         )
-        if (bike.bodyStyle == BikeBodyStyle.SUPRA_KPH || bike.bodyStyle == BikeBodyStyle.PCX) {
+        if (bike.bodyStyle == BikeBodyStyle.SUPRA_KPH || bike.bodyStyle == BikeBodyStyle.PCX || bike.bodyStyle == BikeBodyStyle.NMAX || bike.bodyStyle == BikeBodyStyle.RX_KING) {
             drawLine(
                 color = Color(0xFFE2E8F0),
                 start = Offset(g.rearAxleX + 4f, -g.wheelRadius - 2f),
@@ -183,12 +239,12 @@ fun DrawScope.drawDetailedBike(
             )
         }
 
-        // Draw Rider behind handlebars/leg shield if desired
+        // Rider behind bars/shield
         if (pose.showRider) {
             drawRider(bike, g, colorOption, pose.riderLean)
         }
 
-        // Draw Swingarm / CVT crankcase block
+        // Swingarm / Engine block / CVT cover
         drawRoundRect(
             color = Color(0xFF28303F),
             topLeft = Offset(g.rearAxleX - 4f, -g.wheelRadius - 8f),
@@ -196,20 +252,30 @@ fun DrawScope.drawDetailedBike(
             cornerRadius = CornerRadius(7f, 7f),
         )
         if (!bike.transmission.isManual) {
-            // CVT cover highlight
             drawOval(
                 color = Color(0xFF475569),
                 topLeft = Offset(g.rearAxleX - 4f, -g.wheelRadius - 6f),
                 size = Size(30f, 11f),
             )
         } else {
-            // Chain & engine cylinder fins
+            // Exposed cooling-fin cylinder block
             drawRoundRect(
-                color = Color(0xFF475569),
-                topLeft = Offset(-6f, -38f),
-                size = Size(24f, 20f),
+                color = if (bike.bodyStyle == BikeBodyStyle.RX_KING) Color(0xFF94A3B8) else Color(0xFF475569),
+                topLeft = Offset(-6f, -40f),
+                size = Size(26f, 22f),
                 cornerRadius = CornerRadius(5f, 5f),
             )
+            // Cooling fins for 2-stroke / classic look
+            if (bike.isTwoStroke) {
+                for (fi in 0..3) {
+                    drawLine(
+                        color = Color(0xFF1E293B),
+                        start = Offset(-4f, -36f + fi * 4.5f),
+                        end = Offset(18f, -36f + fi * 4.5f),
+                        strokeWidth = 1.6f,
+                    )
+                }
+            }
             drawLine(
                 color = Color(0xFF94A3B8),
                 start = Offset(g.rearAxleX, -g.wheelRadius - 2f),
@@ -218,19 +284,27 @@ fun DrawScope.drawDetailedBike(
             )
         }
 
-        // Body silhouette unique to each motorcycle!
+        // Body silhouette unique to each of the 16 bikes!
         when (bike.bodyStyle) {
             BikeBodyStyle.BEAT_KARBU -> drawBeatKarbuBody(bodyBrush, accent)
+            BikeBodyStyle.MIO_KARBU -> drawMioKarbuBody(bodyBrush, accent)
+            BikeBodyStyle.MIO_J -> drawMioJBody(bodyBrush, accent)
             BikeBodyStyle.SUPRA_KPH -> drawSupraKphBody(bodyBrush, accent)
+            BikeBodyStyle.VEGA_R -> drawVegaRBody(bodyBrush, accent)
+            BikeBodyStyle.JUPITER_Z -> drawJupiterZBody(bodyBrush, accent)
+            BikeBodyStyle.F1ZR -> drawF1zrBody(bodyBrush, accent)
             BikeBodyStyle.SATRIA_FU -> drawSatriaFuBody(bodyBrush, accent)
             BikeBodyStyle.BEAT_DELUXE -> drawBeatDeluxeBody(bodyBrush, accent)
             BikeBodyStyle.MX_KING -> drawMxKingBody(bodyBrush, accent)
             BikeBodyStyle.VARIO_OLD -> drawVarioOldBody(bodyBrush, accent)
             BikeBodyStyle.VARIO_GEN2 -> drawVarioGen2Body(bodyBrush, accent)
+            BikeBodyStyle.AEROX -> drawAeroxBody(bodyBrush, accent)
+            BikeBodyStyle.NMAX -> drawNmaxBody(bodyBrush, accent)
             BikeBodyStyle.PCX -> drawPcxBody(bodyBrush, accent)
+            BikeBodyStyle.RX_KING -> drawRxKingBody(bodyBrush, accent)
         }
 
-        // Front & Rear fenders
+        // Front fender
         drawArc(
             color = primary,
             startAngle = 215f,
@@ -241,7 +315,7 @@ fun DrawScope.drawDetailedBike(
             style = Stroke(width = 5.5f, cap = StrokeCap.Round),
         )
 
-        // Handlebar + Grip + Mirror (spion)
+        // Handlebar & mirror
         drawLine(
             color = Color(0xFF1F2937),
             start = Offset(g.handleX - 4f, g.handleY),
@@ -249,7 +323,6 @@ fun DrawScope.drawDetailedBike(
             strokeWidth = 5f,
             cap = StrokeCap.Round,
         )
-        // Mirror stalk & mirror
         drawLine(
             color = Color(0xFF64748B),
             start = Offset(g.handleX + 2f, g.handleY - 2f),
@@ -264,33 +337,12 @@ fun DrawScope.drawDetailedBike(
             cornerRadius = CornerRadius(3f, 3f),
         )
 
-        // Exhaust pipe (knalpot) with stainless/titanium accent
-        val mufflerPath = Path().apply {
-            moveTo(g.footX + 6f, -14f)
-            lineTo(g.rearAxleX + 12f, g.exhaustTipY + 8f)
-            lineTo(g.exhaustTipX, g.exhaustTipY)
-            lineTo(g.exhaustTipX + 2f, g.exhaustTipY + 8f)
-            lineTo(g.rearAxleX + 14f, g.exhaustTipY + 14f)
-            close()
-        }
-        drawPath(
-            path = mufflerPath,
-            brush = Brush.horizontalGradient(
-                listOf(Color(0xFF334155), Color(0xFF94A3B8), Color(0xFF1E293B)),
-                startX = g.exhaustTipX,
-                endX = g.footX + 6f,
-            ),
-        )
-        // Muffler tip ring
-        drawCircle(
-            color = Color(0xFFE2E8F0),
-            radius = 3.2f,
-            center = Offset(g.exhaustTipX, g.exhaustTipY + 3.5f),
-        )
+        // Upgraded Exhaust Pipe (Knalpot changes shape & color by level 1..5!)
+        drawUpgradedExhaust(g, bike.isTwoStroke, vis.exhaustLevel)
 
-        // Exhaust flame / nitro jet at tip!
+        // Exhaust flames / Nitro jet
         if (pose.nitroActive) {
-            val flameLen = 52f + (sin(pose.wheelAngleRad * 7f) * 10f)
+            val flameLen = 54f + (sin(pose.wheelAngleRad * 7f) * 10f)
             val jet = Path().apply {
                 moveTo(g.exhaustTipX, g.exhaustTipY - 2f)
                 lineTo(g.exhaustTipX - flameLen, g.exhaustTipY + 4f)
@@ -323,7 +375,7 @@ fun DrawScope.drawDetailedBike(
             )
         }
 
-        // Glowing Headlight & Taillight
+        // Headlight & Taillight glows
         drawOval(
             color = Color(0xFFFFFBEB),
             topLeft = Offset(g.headlightX - 4f, g.headlightY - 4f),
@@ -347,6 +399,91 @@ fun DrawScope.drawDetailedBike(
     }
 }
 
+private fun DrawScope.drawUpgradedExhaust(g: BikeGeometry, isTwoStroke: Boolean, level: Int) {
+    val tipX = g.exhaustTipX - (if (level >= 4) 4f else 0f)
+    val tipY = g.exhaustTipY - (if (level >= 3) 2f else 0f)
+
+    // Standard thick -> Racing slim tapered!
+    val topHalf = when (level) {
+        1 -> 6.5f
+        2 -> 5.8f
+        3 -> 4.6f
+        4 -> 3.9f
+        else -> 3.6f
+    }
+    val bottomHalf = when (level) {
+        1 -> 8.0f
+        2 -> 7.0f
+        3 -> 5.5f
+        4 -> 4.8f
+        else -> 4.4f
+    }
+
+    val brush = when {
+        level >= 5 -> Brush.horizontalGradient(
+            // Burnt blue titanium rainbow racing exhaust!
+            listOf(Color(0xFF1D4ED8), Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFFD4AF37), Color(0xFF94A3B8)),
+            startX = tipX,
+            endX = g.footX + 6f,
+        )
+        level == 4 -> Brush.horizontalGradient(
+            listOf(Color(0xFF1E293B), Color(0xFF60A5FA), Color(0xFFCBD5E1), Color(0xFF475569)),
+            startX = tipX,
+            endX = g.footX + 6f,
+        )
+        level == 3 -> Brush.horizontalGradient(
+            listOf(Color(0xFF475569), Color(0xFFE2E8F0), Color(0xFF64748B)),
+            startX = tipX,
+            endX = g.footX + 6f,
+        )
+        else -> Brush.horizontalGradient(
+            listOf(Color(0xFF1F2937), Color(0xFF475569), Color(0xFF111827)),
+            startX = tipX,
+            endX = g.footX + 6f,
+        )
+    }
+
+    // 2-stroke expansion chamber bulge (knalpot kolong/udang look for F1ZR & RX King!)
+    if (isTwoStroke) {
+        val chamber = Path().apply {
+            moveTo(g.footX + 8f, -15f)
+            lineTo(g.rearAxleX + 26f, tipY + 12f)
+            lineTo(g.rearAxleX + 10f, tipY + 2f)
+            lineTo(tipX, tipY)
+            lineTo(tipX + 2f, tipY + 5f)
+            lineTo(g.rearAxleX + 12f, tipY + 9f)
+            lineTo(g.rearAxleX + 28f, tipY + 21f)
+            close()
+        }
+        drawPath(chamber, brush)
+    } else {
+        // Header pipe
+        drawLine(
+            color = if (level >= 5) Color(0xFF60A5FA) else if (level >= 3) Color(0xFF94A3B8) else Color(0xFF334155),
+            start = Offset(g.footX + 6f, -14f),
+            end = Offset(g.rearAxleX + 12f, tipY + bottomHalf * 0.8f),
+            strokeWidth = if (level >= 4) 4.2f else 3.6f,
+            cap = StrokeCap.Round,
+        )
+        // Canister body
+        val mufflerPath = Path().apply {
+            moveTo(g.rearAxleX + 14f, tipY + topHalf)
+            lineTo(tipX, tipY - 1f)
+            lineTo(tipX + 2f, tipY + bottomHalf)
+            lineTo(g.rearAxleX + 14f, tipY + bottomHalf + 4f)
+            close()
+        }
+        drawPath(mufflerPath, brush)
+    }
+
+    // Carbon/Gold tip cap ring on racing exhausts
+    drawCircle(
+        color = if (level >= 5) Color(0xFF00E5FF) else if (level >= 3) Color(0xFFFDE047) else Color(0xFFE2E8F0),
+        radius = if (level >= 4) 3.4f else 2.8f,
+        center = Offset(tipX, tipY + 3.2f),
+    )
+}
+
 private fun DrawScope.drawWheel(
     cx: Float,
     cy: Float,
@@ -354,67 +491,105 @@ private fun DrawScope.drawWheel(
     style: WheelStyle,
     angleRad: Float,
     isFront: Boolean,
+    vis: BikeVisualUpgrades,
 ) {
-    val tireThick = 6.5f
-    val rimRadius = radius - tireThick * 0.5f
+    // Ban upgrade visibly widens tire wall!
+    val tireThick = 5.8f + (vis.tireLevel - 1) * 0.9f
+    val rimRadius = radius - tireThick * 0.48f
 
     // Rubber tire
     drawCircle(
         color = Color(0xFF14171F),
-        radius = radius - tireThick * 0.4f,
+        radius = radius - tireThick * 0.36f,
         center = Offset(cx, cy),
         style = Stroke(width = tireThick),
     )
-    // Rim inner ring
-    val rimColor = when (style) {
-        WheelStyle.SPOKE -> Color(0xFFD8E1EC)
-        WheelStyle.CAST_5 -> Color(0xFF64748B)
-        WheelStyle.CAST_SPORT -> Color(0xFFF59E0B).copy(alpha = 0.85f)
+
+    // Velg upgrade visibly changes rim color: Std -> Gunmetal -> Gold -> Red -> Electric Blue!
+    val rimColor = when (vis.rimLevel) {
+        1 -> if (style == WheelStyle.SPOKE) Color(0xFFD8E1EC) else Color(0xFF64748B)
+        2 -> Color(0xFF94A3B8)
+        3 -> Color(0xFFF59E0B) // Gold / Emas
+        4 -> Color(0xFFEF4444) // Red / Merah
+        else -> Color(0xFF38BDF8) // Electric Blue / Biru
     }
+
+    val spokeColor = when (vis.rimLevel) {
+        1 -> if (style == WheelStyle.SPOKE) Color(0xFFCBD5E1) else Color(0xFF334155)
+        2 -> Color(0xFF475569)
+        3 -> Color(0xFFD97706)
+        4 -> Color(0xFFB91C1C)
+        else -> Color(0xFF0284C7)
+    }
+
+    // Bright outer rim lip
     drawCircle(
         color = rimColor,
-        radius = rimRadius - 2.6f,
+        radius = rimRadius - 2.4f,
         center = Offset(cx, cy),
-        style = Stroke(width = 2.4f),
+        style = Stroke(width = if (vis.rimLevel >= 3) 3.0f else 2.2f),
     )
 
-    // Rotating spokes
     rotate(degrees = (angleRad * 180f / PI).toFloat(), pivot = Offset(cx, cy)) {
-        val spokeCount = when (style) {
-            WheelStyle.SPOKE -> 12
-            WheelStyle.CAST_5 -> 5
-            WheelStyle.CAST_SPORT -> 6
+        // Tire sidewall white racing lettering arcs (Ban Lv.3+!)
+        if (vis.tireLevel >= 3) {
+            val letterArcLen = if (vis.tireLevel >= 5) 38f else 24f
+            val letterColor = if (vis.tireLevel >= 5) Color(0xFFE0F2FE) else Color(0xBBE2E8F0)
+            drawArc(
+                color = letterColor,
+                startAngle = 25f,
+                sweepAngle = letterArcLen,
+                useCenter = false,
+                topLeft = Offset(cx - radius + tireThick * 0.35f, cy - radius + tireThick * 0.35f),
+                size = Size((radius - tireThick * 0.35f) * 2f, (radius - tireThick * 0.35f) * 2f),
+                style = Stroke(width = 1.7f, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = letterColor,
+                startAngle = 205f,
+                sweepAngle = letterArcLen,
+                useCenter = false,
+                topLeft = Offset(cx - radius + tireThick * 0.35f, cy - radius + tireThick * 0.35f),
+                size = Size((radius - tireThick * 0.35f) * 2f, (radius - tireThick * 0.35f) * 2f),
+                style = Stroke(width = 1.7f, cap = StrokeCap.Round),
+            )
         }
-        val spokeWidth = when (style) {
-            WheelStyle.SPOKE -> 1.1f
-            WheelStyle.CAST_5 -> 3.0f
-            WheelStyle.CAST_SPORT -> 2.3f
+
+        val spokeCount = when {
+            vis.rimLevel >= 4 -> 6
+            style == WheelStyle.SPOKE -> 12
+            style == WheelStyle.CAST_5 -> 5
+            else -> 6
+        }
+        val spokeWidth = when {
+            style == WheelStyle.SPOKE && vis.rimLevel < 3 -> 1.1f
+            vis.rimLevel >= 3 -> 2.7f
+            else -> 2.5f
         }
         for (i in 0 until spokeCount) {
             val a = (2f * PI.toFloat() * i / spokeCount)
-            val ex = cx + cos(a) * (rimRadius - 2.8f)
-            val ey = cy + sin(a) * (rimRadius - 2.8f)
+            val ex = cx + cos(a) * (rimRadius - 2.6f)
+            val ey = cy + sin(a) * (rimRadius - 2.6f)
             drawLine(
-                color = if (style == WheelStyle.SPOKE) Color(0xFFCBD5E1) else Color(0xFF334155),
+                color = spokeColor,
                 start = Offset(cx, cy),
                 end = Offset(ex, ey),
                 strokeWidth = spokeWidth,
                 cap = StrokeCap.Round,
             )
-            if (style == WheelStyle.CAST_SPORT) {
+            if (style == WheelStyle.CAST_SPORT || vis.rimLevel >= 4) {
                 val a2 = a + 0.16f
                 drawLine(
-                    color = Color(0xFF475569),
+                    color = rimColor.copy(alpha = 0.85f),
                     start = Offset(cx, cy),
-                    end = Offset(cx + cos(a2) * (rimRadius - 2.8f), cy + sin(a2) * (rimRadius - 2.8f)),
-                    strokeWidth = 1.9f,
+                    end = Offset(cx + cos(a2) * (rimRadius - 2.6f), cy + sin(a2) * (rimRadius - 2.6f)),
+                    strokeWidth = 1.7f,
                     cap = StrokeCap.Round,
                 )
             }
         }
     }
 
-    // Front brake disc (cakram depan)
     if (isFront) {
         drawCircle(
             color = Color(0xFF94A3B8),
@@ -424,7 +599,6 @@ private fun DrawScope.drawWheel(
         )
     }
 
-    // Hub axle
     drawCircle(
         color = Color(0xFFE2E8F0),
         radius = 4.2f,
@@ -438,18 +612,16 @@ private fun DrawScope.drawRider(
     colorOption: BikeColorOption,
     lean: Float,
 ) {
-    val hipX = g.rearAxleX + if (bike.bodyStyle == BikeBodyStyle.PCX) 34f else 28f
+    val hipX = g.rearAxleX + if (bike.bodyStyle == BikeBodyStyle.PCX || bike.bodyStyle == BikeBodyStyle.NMAX) 34f else 28f
     val hipY = g.seatY - 2f
     val shoulderX = hipX + 18f + lean * 18f
     val shoulderY = hipY - 34f + lean * 10f
     val headX = shoulderX + 12f + lean * 6f
     val headY = shoulderY - 12f
 
-    // Rider jacket dark racing tone with subtle bike accent stripe
     val jacketColor = Color(0xFF1F2937)
     val pantsColor = Color(0xFF111827)
 
-    // Back leg
     val kneeX = (hipX + g.footX) * 0.5f + 16f
     val kneeY = (hipY + g.footY) * 0.5f - 6f
     val legPath = Path().apply {
@@ -458,7 +630,6 @@ private fun DrawScope.drawRider(
         lineTo(g.footX, g.footY)
     }
     drawPath(legPath, color = pantsColor, style = Stroke(width = 12f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    // Sneaker
     drawRoundRect(
         color = Color(0xFFE2E8F0),
         topLeft = Offset(g.footX - 6f, g.footY - 3f),
@@ -466,7 +637,6 @@ private fun DrawScope.drawRider(
         cornerRadius = CornerRadius(3f, 3f),
     )
 
-    // Torso / Jacket
     val torsoPath = Path().apply {
         moveTo(hipX - 4f, hipY + 2f)
         lineTo(shoulderX - 6f, shoulderY - 4f)
@@ -475,7 +645,6 @@ private fun DrawScope.drawRider(
         close()
     }
     drawPath(torsoPath, color = jacketColor)
-    // Accent shoulder stripe
     drawLine(
         color = colorOption.accentColor,
         start = Offset(hipX + 4f, hipY - 4f),
@@ -484,18 +653,14 @@ private fun DrawScope.drawRider(
         cap = StrokeCap.Round,
     )
 
-    // Arm reaching handlebar
     val armPath = Path().apply {
         moveTo(shoulderX, shoulderY + 1f)
         lineTo((shoulderX + g.handleX) * 0.5f, (shoulderY + g.handleY) * 0.5f + 6f)
         lineTo(g.handleX, g.handleY)
     }
     drawPath(armPath, color = jacketColor, style = Stroke(width = 8.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-
-    // Glove
     drawCircle(color = Color(0xFF0F172A), radius = 4.5f, center = Offset(g.handleX, g.handleY))
 
-    // Helmet with glossy shell and tinted visor
     drawCircle(color = colorOption.primaryColor, radius = 12.5f, center = Offset(headX, headY))
     drawCircle(
         color = Color(0xFF0B0F1A),
@@ -503,7 +668,6 @@ private fun DrawScope.drawRider(
         center = Offset(headX, headY),
         style = Stroke(width = 1.6f),
     )
-    // Visor
     val visorPath = Path().apply {
         moveTo(headX + 2f, headY - 5f)
         lineTo(headX + 13f, headY - 1f)
@@ -512,7 +676,6 @@ private fun DrawScope.drawRider(
         close()
     }
     drawPath(visorPath, color = Color(0xFF0EA5E9).copy(alpha = 0.72f))
-    // Helmet highlight
     drawArc(
         color = Color.White.copy(alpha = 0.55f),
         startAngle = 200f,
@@ -524,128 +687,46 @@ private fun DrawScope.drawRider(
     )
 }
 
+// ── Original 8 body silhouettes ──
 private fun DrawScope.drawBeatKarbuBody(body: Brush, accent: Color) {
-    // Compact slim scooter body + flat deck
-    val rear = Path().apply {
-        moveTo(-60f, -50f)
-        lineTo(-10f, -49f)
-        lineTo(0f, -24f)
-        lineTo(-42f, -24f)
-        lineTo(-56f, -38f)
-        close()
-    }
+    val rear = Path().apply { moveTo(-60f, -50f); lineTo(-10f, -49f); lineTo(0f, -24f); lineTo(-42f, -24f); lineTo(-56f, -38f); close() }
     drawPath(rear, body)
-    // Footboard
     drawLine(Color(0xFF1F2937), Offset(-4f, -22f), Offset(28f, -22f), strokeWidth = 7f, cap = StrokeCap.Round)
-    // Front retro apron
-    val front = Path().apply {
-        moveTo(22f, -22f)
-        lineTo(31f, -66f)
-        lineTo(52f, -64f)
-        lineTo(44f, -36f)
-        lineTo(30f, -22f)
-        close()
-    }
+    val front = Path().apply { moveTo(22f, -22f); lineTo(31f, -66f); lineTo(52f, -64f); lineTo(44f, -36f); lineTo(30f, -22f); close() }
     drawPath(front, body)
-    // Gloss stripe
     drawLine(accent, Offset(-50f, -42f), Offset(-14f, -42f), strokeWidth = 2.6f, cap = StrokeCap.Round)
-    // Compact seat
     drawRoundRect(Color(0xFF111827), Offset(-48f, -56f), Size(46f, 10f), CornerRadius(5f, 5f))
 }
 
 private fun DrawScope.drawSupraKphBody(body: Brush, accent: Color) {
-    // Classic underbone bebek silhouette with curved leg shield
-    val rear = Path().apply {
-        moveTo(-66f, -54f)
-        lineTo(-8f, -49f)
-        lineTo(0f, -32f)
-        lineTo(-34f, -26f)
-        lineTo(-58f, -42f)
-        close()
-    }
+    val rear = Path().apply { moveTo(-66f, -54f); lineTo(-8f, -49f); lineTo(0f, -32f); lineTo(-34f, -26f); lineTo(-58f, -42f); close() }
     drawPath(rear, body)
-    // Curved classic leg shield (sayap)
-    val shield = Path().apply {
-        moveTo(6f, -32f)
-        lineTo(24f, -62f)
-        lineTo(44f, -61f)
-        lineTo(34f, -28f)
-        lineTo(14f, -24f)
-        close()
-    }
+    val shield = Path().apply { moveTo(6f, -32f); lineTo(24f, -62f); lineTo(44f, -61f); lineTo(34f, -28f); lineTo(14f, -24f); close() }
     drawPath(shield, body)
-    // Headlight cowl
     drawRoundRect(Color(0xFF1F2937), Offset(28f, -73f), Size(23f, 13f), CornerRadius(5f, 5f))
-    // Classic side stripe
     drawLine(accent, Offset(-58f, -46f), Offset(-14f, -41f), strokeWidth = 3f, cap = StrokeCap.Round)
     drawLine(accent, Offset(18f, -50f), Offset(36f, -48f), strokeWidth = 2.5f, cap = StrokeCap.Round)
-    // Flat long bebek seat
     drawRoundRect(Color(0xFF111827), Offset(-55f, -58f), Size(52f, 10f), CornerRadius(4f, 4f))
 }
 
 private fun DrawScope.drawSatriaFuBody(body: Brush, accent: Color) {
-    // Razor-sharp hyper-underbone "Ayam Jago"
-    val tail = Path().apply {
-        moveTo(-68f, -58f)
-        lineTo(-10f, -47f)
-        lineTo(-2f, -38f)
-        lineTo(-28f, -34f)
-        lineTo(-52f, -46f)
-        close()
-    }
+    val tail = Path().apply { moveTo(-68f, -58f); lineTo(-10f, -47f); lineTo(-2f, -38f); lineTo(-28f, -34f); lineTo(-52f, -46f); close() }
     drawPath(tail, body)
-    // Exposed slim frame rail
     drawLine(Color(0xFF94A3B8), Offset(-12f, -44f), Offset(28f, -50f), strokeWidth = 5f, cap = StrokeCap.Round)
-    // Sharp lancip nose headlamp
-    val nose = Path().apply {
-        moveTo(30f, -66f)
-        lineTo(59f, -60f)
-        lineTo(48f, -51f)
-        lineTo(32f, -54f)
-        close()
-    }
+    val nose = Path().apply { moveTo(30f, -66f); lineTo(59f, -60f); lineTo(48f, -51f); lineTo(32f, -54f); close() }
     drawPath(nose, body)
-    // Under engine belly cowl
-    val belly = Path().apply {
-        moveTo(-4f, -19f)
-        lineTo(24f, -20f)
-        lineTo(30f, -28f)
-        lineTo(6f, -27f)
-        close()
-    }
+    val belly = Path().apply { moveTo(-4f, -19f); lineTo(24f, -20f); lineTo(30f, -28f); lineTo(6f, -27f); close() }
     drawPath(belly, body)
     drawLine(accent, Offset(-58f, -50f), Offset(-16f, -43f), strokeWidth = 3f, cap = StrokeCap.Round)
-    // Sporty stepped slim seat
-    val seat = Path().apply {
-        moveTo(-54f, -58f)
-        lineTo(-12f, -51f)
-        lineTo(-14f, -45f)
-        lineTo(-50f, -51f)
-        close()
-    }
+    val seat = Path().apply { moveTo(-54f, -58f); lineTo(-12f, -51f); lineTo(-14f, -45f); lineTo(-50f, -51f); close() }
     drawPath(seat, Color(0xFF0F172A))
 }
 
 private fun DrawScope.drawBeatDeluxeBody(body: Brush, accent: Color) {
-    // Sleek modern matte scooter with sharp LED creases
-    val rear = Path().apply {
-        moveTo(-62f, -54f)
-        lineTo(-6f, -48f)
-        lineTo(4f, -24f)
-        lineTo(-42f, -24f)
-        lineTo(-58f, -40f)
-        close()
-    }
+    val rear = Path().apply { moveTo(-62f, -54f); lineTo(-6f, -48f); lineTo(4f, -24f); lineTo(-42f, -24f); lineTo(-58f, -40f); close() }
     drawPath(rear, body)
     drawLine(Color(0xFF1E293B), Offset(-2f, -21f), Offset(28f, -21f), strokeWidth = 7f, cap = StrokeCap.Round)
-    val front = Path().apply {
-        moveTo(22f, -21f)
-        lineTo(30f, -67f)
-        lineTo(58f, -60f)
-        lineTo(48f, -34f)
-        lineTo(30f, -21f)
-        close()
-    }
+    val front = Path().apply { moveTo(22f, -21f); lineTo(30f, -67f); lineTo(58f, -60f); lineTo(48f, -34f); lineTo(30f, -21f); close() }
     drawPath(front, body)
     drawLine(accent, Offset(-54f, -45f), Offset(-10f, -42f), strokeWidth = 2.4f, cap = StrokeCap.Round)
     drawLine(Color.White.copy(alpha = 0.45f), Offset(32f, -63f), Offset(54f, -58f), strokeWidth = 1.8f)
@@ -653,153 +734,180 @@ private fun DrawScope.drawBeatDeluxeBody(body: Brush, accent: Color) {
 }
 
 private fun DrawScope.drawMxKingBody(body: Brush, accent: Color) {
-    // Sporty wide super-moped with aggressive side fairing
-    val rear = Path().apply {
-        moveTo(-74f, -61f)
-        lineTo(-10f, -50f)
-        lineTo(-2f, -36f)
-        lineTo(-34f, -33f)
-        lineTo(-60f, -48f)
-        close()
-    }
+    val rear = Path().apply { moveTo(-74f, -61f); lineTo(-10f, -50f); lineTo(-2f, -36f); lineTo(-34f, -33f); lineTo(-60f, -48f); close() }
     drawPath(rear, body)
-    // Aggressive side fairing
-    val fairing = Path().apply {
-        moveTo(-4f, -24f)
-        lineTo(14f, -54f)
-        lineTo(52f, -64f)
-        lineTo(63f, -59f)
-        lineTo(46f, -31f)
-        lineTo(24f, -22f)
-        close()
-    }
+    val fairing = Path().apply { moveTo(-4f, -24f); lineTo(14f, -54f); lineTo(52f, -64f); lineTo(63f, -59f); lineTo(46f, -31f); lineTo(24f, -22f); close() }
     drawPath(fairing, body)
-    // Sharp racing stripes
     drawLine(accent, Offset(-64f, -52f), Offset(-16f, -45f), strokeWidth = 3.5f, cap = StrokeCap.Round)
     drawLine(accent, Offset(18f, -48f), Offset(50f, -56f), strokeWidth = 3.2f, cap = StrokeCap.Round)
-    drawLine(Color.White.copy(alpha = 0.45f), Offset(18f, -52f), Offset(52f, -60f), strokeWidth = 1.8f)
-    // Split sport seat
-    val seat = Path().apply {
-        moveTo(-58f, -62f)
-        lineTo(-10f, -52f)
-        lineTo(-12f, -45f)
-        lineTo(-54f, -54f)
-        close()
-    }
+    val seat = Path().apply { moveTo(-58f, -62f); lineTo(-10f, -52f); lineTo(-12f, -45f); lineTo(-54f, -54f); close() }
     drawPath(seat, Color(0xFF0F172A))
 }
 
 private fun DrawScope.drawVarioOldBody(body: Brush, accent: Color) {
-    // Sharp twin-eye angular Vario LED Old
-    val rear = Path().apply {
-        moveTo(-69f, -56f)
-        lineTo(-8f, -48f)
-        lineTo(4f, -24f)
-        lineTo(-42f, -25f)
-        lineTo(-60f, -42f)
-        close()
-    }
+    val rear = Path().apply { moveTo(-69f, -56f); lineTo(-8f, -48f); lineTo(4f, -24f); lineTo(-42f, -25f); lineTo(-60f, -42f); close() }
     drawPath(rear, body)
     drawLine(Color(0xFF1F2937), Offset(-2f, -22f), Offset(28f, -22f), strokeWidth = 7f, cap = StrokeCap.Round)
-    val front = Path().apply {
-        moveTo(22f, -22f)
-        lineTo(28f, -68f)
-        lineTo(61f, -58f)
-        lineTo(49f, -31f)
-        lineTo(31f, -22f)
-        close()
-    }
+    val front = Path().apply { moveTo(22f, -22f); lineTo(28f, -68f); lineTo(61f, -58f); lineTo(49f, -31f); lineTo(31f, -22f); close() }
     drawPath(front, body)
-    // Angular DRL brow line
     drawLine(Color(0xFFE0F2FE), Offset(40f, -60f), Offset(59f, -56f), strokeWidth = 2.6f, cap = StrokeCap.Round)
     drawLine(accent, Offset(-58f, -47f), Offset(-14f, -41f), strokeWidth = 3f, cap = StrokeCap.Round)
     drawRoundRect(Color(0xFF0F172A), Offset(-55f, -58f), Size(50f, 10f), CornerRadius(5f, 5f))
 }
 
 private fun DrawScope.drawVarioGen2Body(body: Brush, accent: Color) {
-    // Wider aggressive Vario Gen 2 with muscular lines
-    val rear = Path().apply {
-        moveTo(-71f, -58f)
-        lineTo(-6f, -49f)
-        lineTo(6f, -24f)
-        lineTo(-44f, -24f)
-        lineTo(-62f, -42f)
-        close()
-    }
+    val rear = Path().apply { moveTo(-71f, -58f); lineTo(-6f, -49f); lineTo(6f, -24f); lineTo(-44f, -24f); lineTo(-62f, -42f); close() }
     drawPath(rear, body)
     drawLine(Color(0xFF1F2937), Offset(-2f, -22f), Offset(30f, -22f), strokeWidth = 8f, cap = StrokeCap.Round)
-    val front = Path().apply {
-        moveTo(20f, -22f)
-        lineTo(27f, -70f)
-        lineTo(64f, -57f)
-        lineTo(52f, -29f)
-        lineTo(30f, -22f)
-        close()
-    }
+    val front = Path().apply { moveTo(20f, -22f); lineTo(27f, -70f); lineTo(64f, -57f); lineTo(52f, -29f); lineTo(30f, -22f); close() }
     drawPath(front, body)
-    // Twin DRL strip
     drawLine(Color(0xFF38BDF8), Offset(38f, -62f), Offset(62f, -55f), strokeWidth = 2.8f, cap = StrokeCap.Round)
     drawLine(accent, Offset(-60f, -48f), Offset(-12f, -41f), strokeWidth = 3.2f, cap = StrokeCap.Round)
-    drawLine(Color.White.copy(alpha = 0.42f), Offset(-56f, -51f), Offset(-14f, -45f), strokeWidth = 1.6f)
     drawRoundRect(Color(0xFF0F172A), Offset(-57f, -59f), Size(53f, 10f), CornerRadius(5f, 5f))
 }
 
 private fun DrawScope.drawPcxBody(body: Brush, accent: Color) {
-    // Big, bongsor maxi-scooter Honda PCX with tall windshield & plush stepped seat
-    val rear = Path().apply {
-        moveTo(-82f, -54f)
-        lineTo(-6f, -46f)
-        lineTo(14f, -22f)
-        lineTo(-50f, -22f)
-        lineTo(-74f, -38f)
-        close()
-    }
+    val rear = Path().apply { moveTo(-82f, -54f); lineTo(-6f, -46f); lineTo(14f, -22f); lineTo(-50f, -22f); lineTo(-74f, -38f); close() }
     drawPath(rear, body)
-    // Center tunnel maxi-scooter spine
-    val spine = Path().apply {
-        moveTo(-8f, -46f)
-        lineTo(28f, -49f)
-        lineTo(34f, -21f)
-        lineTo(-2f, -21f)
-        close()
-    }
+    val spine = Path().apply { moveTo(-8f, -46f); lineTo(28f, -49f); lineTo(34f, -21f); lineTo(-2f, -21f); close() }
     drawPath(spine, body)
-    // Massive sculpted front fairing
-    val front = Path().apply {
-        moveTo(22f, -21f)
-        lineTo(30f, -72f)
-        lineTo(66f, -66f)
-        lineTo(74f, -52f)
-        lineTo(58f, -28f)
-        lineTo(36f, -21f)
-        close()
-    }
+    val front = Path().apply { moveTo(22f, -21f); lineTo(30f, -72f); lineTo(66f, -66f); lineTo(74f, -52f); lineTo(58f, -28f); lineTo(36f, -21f); close() }
     drawPath(front, body)
-    // Tall smoked windshield
-    val shield = Path().apply {
-        moveTo(42f, -68f)
-        lineTo(56f, -94f)
-        lineTo(65f, -91f)
-        lineTo(62f, -66f)
-        close()
-    }
+    val shield = Path().apply { moveTo(42f, -68f); lineTo(56f, -94f); lineTo(65f, -91f); lineTo(62f, -66f); close() }
     drawPath(shield, Color(0xFF38BDF8).copy(alpha = 0.28f))
     drawPath(shield, Color(0xFF94A3B8).copy(alpha = 0.65f), style = Stroke(width = 1.6f))
-    // Big curved DRL signature
     drawLine(Color(0xFFE0F2FE), Offset(48f, -63f), Offset(72f, -53f), strokeWidth = 3.2f, cap = StrokeCap.Round)
     drawLine(accent, Offset(-72f, -42f), Offset(-14f, -36f), strokeWidth = 3.2f, cap = StrokeCap.Round)
-    drawLine(Color.White.copy(alpha = 0.50f), Offset(-68f, -46f), Offset(-14f, -41f), strokeWidth = 1.8f)
-    // Plush stepped sofa seat
-    val seat = Path().apply {
-        moveTo(-66f, -58f)
-        lineTo(-32f, -57f)
-        lineTo(-22f, -49f)
-        lineTo(-2f, -49f)
-        lineTo(-4f, -41f)
-        lineTo(-64f, -47f)
+    val seat = Path().apply { moveTo(-66f, -58f); lineTo(-32f, -57f); lineTo(-22f, -49f); lineTo(-2f, -49f); lineTo(-4f, -41f); lineTo(-64f, -47f); close() }
+    drawPath(seat, Color(0xFF111827))
+}
+
+// ── 8 NEW DISTINCT MOTORCYCLE SILHOUETTES ──
+private fun DrawScope.drawMioKarbuBody(body: Brush, accent: Color) {
+    // Classic tiny rounded Yamaha Mio Sporty
+    val rear = Path().apply { moveTo(-58f, -48f); lineTo(-12f, -47f); lineTo(0f, -23f); lineTo(-40f, -24f); lineTo(-55f, -37f); close() }
+    drawPath(rear, body)
+    drawLine(Color(0xFF1F2937), Offset(-4f, -21f), Offset(27f, -21f), strokeWidth = 6.5f, cap = StrokeCap.Round)
+    val front = Path().apply { moveTo(22f, -22f); lineTo(29f, -62f); lineTo(49f, -61f); lineTo(43f, -34f); lineTo(30f, -22f); close() }
+    drawPath(front, body)
+    drawRoundRect(body, Offset(24f, -72f), Size(20f, 12f), CornerRadius(6f, 6f))
+    drawLine(accent, Offset(-48f, -40f), Offset(-16f, -40f), strokeWidth = 2.8f, cap = StrokeCap.Round)
+    drawRoundRect(Color(0xFF111827), Offset(-46f, -54f), Size(44f, 9f), CornerRadius(5f, 5f))
+}
+
+private fun DrawScope.drawMioJBody(body: Brush, accent: Color) {
+    // Slightly sharper modern Yamaha Mio J
+    val rear = Path().apply { moveTo(-62f, -51f); lineTo(-9f, -48f); lineTo(2f, -23f); lineTo(-42f, -24f); lineTo(-57f, -39f); close() }
+    drawPath(rear, body)
+    drawLine(Color(0xFF1E293B), Offset(-3f, -21f), Offset(28f, -21f), strokeWidth = 6.5f, cap = StrokeCap.Round)
+    val front = Path().apply { moveTo(22f, -21f); lineTo(30f, -65f); lineTo(55f, -59f); lineTo(46f, -33f); lineTo(30f, -21f); close() }
+    drawPath(front, body)
+    drawLine(accent, Offset(-53f, -44f), Offset(-12f, -41f), strokeWidth = 2.8f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(32f, -56f), Offset(50f, -51f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+    drawRoundRect(Color(0xFF111827), Offset(-49f, -55f), Size(46f, 9f), CornerRadius(5f, 5f))
+}
+
+private fun DrawScope.drawVegaRBody(body: Brush, accent: Color) {
+    // Slim lightweight everyday bebek Yamaha Vega R
+    val rear = Path().apply { moveTo(-64f, -52f); lineTo(-8f, -48f); lineTo(0f, -31f); lineTo(-34f, -27f); lineTo(-56f, -40f); close() }
+    drawPath(rear, body)
+    val shield = Path().apply { moveTo(8f, -31f); lineTo(25f, -60f); lineTo(44f, -58f); lineTo(34f, -27f); lineTo(14f, -24f); close() }
+    drawPath(shield, body)
+    drawRoundRect(body, Offset(27f, -72f), Size(22f, 12f), CornerRadius(5f, 5f))
+    drawLine(accent, Offset(-54f, -44f), Offset(-12f, -41f), strokeWidth = 2.8f, cap = StrokeCap.Round)
+    drawRoundRect(Color(0xFF111827), Offset(-52f, -56f), Size(49f, 9f), CornerRadius(4f, 4f))
+}
+
+private fun DrawScope.drawJupiterZBody(body: Brush, accent: Color) {
+    // Sporty iconic bebek Yamaha Jupiter Z with sharper twin-nose shield
+    val rear = Path().apply { moveTo(-67f, -55f); lineTo(-8f, -48f); lineTo(2f, -31f); lineTo(-35f, -26f); lineTo(-58f, -42f); close() }
+    drawPath(rear, body)
+    val shield = Path().apply { moveTo(6f, -30f); lineTo(22f, -63f); lineTo(55f, -59f); lineTo(42f, -29f); lineTo(16f, -23f); close() }
+    drawPath(shield, body)
+    drawLine(accent, Offset(-60f, -47f), Offset(-12f, -40f), strokeWidth = 3.4f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(18f, -48f), Offset(48f, -52f), strokeWidth = 2.8f, cap = StrokeCap.Round)
+    drawRoundRect(Color(0xFF0F172A), Offset(-55f, -57f), Size(51f, 9.5f), CornerRadius(4f, 4f))
+}
+
+private fun DrawScope.drawF1zrBody(body: Brush, accent: Color) {
+    // Classic fierce 2-stroke Yamaha F1ZR bebek sport!
+    val rear = Path().apply { moveTo(-68f, -56f); lineTo(-8f, -49f); lineTo(2f, -32f); lineTo(-34f, -28f); lineTo(-58f, -42f); close() }
+    drawPath(rear, body)
+    val shield = Path().apply { moveTo(6f, -31f); lineTo(24f, -64f); lineTo(54f, -60f); lineTo(41f, -29f); lineTo(14f, -23f); close() }
+    drawPath(shield, body)
+    // Iconic racing diagonal livery stripes
+    drawLine(accent, Offset(-60f, -49f), Offset(-16f, -40f), strokeWidth = 4f, cap = StrokeCap.Round)
+    drawLine(Color.White, Offset(-56f, -45f), Offset(-20f, -38f), strokeWidth = 1.8f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(20f, -52f), Offset(48f, -56f), strokeWidth = 3f, cap = StrokeCap.Round)
+    drawRoundRect(Color(0xFF0F172A), Offset(-56f, -58f), Size(52f, 10f), CornerRadius(4f, 4f))
+}
+
+private fun DrawScope.drawAeroxBody(body: Brush, accent: Color) {
+    // Gambot sporty maxi-scooter Yamaha Aerox with muscular boomerang side panel & high sharp tail
+    val rear = Path().apply { moveTo(-78f, -61f); lineTo(-6f, -46f); lineTo(12f, -23f); lineTo(-46f, -25f); lineTo(-70f, -44f); close() }
+    drawPath(rear, body)
+    val spine = Path().apply { moveTo(-8f, -47f); lineTo(26f, -50f); lineTo(32f, -22f); lineTo(-4f, -22f); close() }
+    drawPath(spine, body)
+    val front = Path().apply { moveTo(20f, -22f); lineTo(28f, -72f); lineTo(69f, -56f); lineTo(56f, -29f); lineTo(34f, -22f); close() }
+    drawPath(front, body)
+    // Boomerang accent stripe
+    drawLine(accent, Offset(-68f, -52f), Offset(-10f, -41f), strokeWidth = 4f, cap = StrokeCap.Round)
+    drawLine(Color(0xFF38BDF8), Offset(44f, -62f), Offset(67f, -53f), strokeWidth = 2.8f, cap = StrokeCap.Round)
+    val seat = Path().apply { moveTo(-64f, -62f); lineTo(-12f, -50f); lineTo(-14f, -43f); lineTo(-60f, -52f); close() }
+    drawPath(seat, Color(0xFF0F172A))
+}
+
+private fun DrawScope.drawNmaxBody(body: Brush, accent: Color) {
+    // Big bongsor touring Yamaha NMAX with tall smoked windshield & wide sofa seat
+    val rear = Path().apply { moveTo(-80f, -56f); lineTo(-6f, -47f); lineTo(14f, -22f); lineTo(-48f, -23f); lineTo(-72f, -39f); close() }
+    drawPath(rear, body)
+    val spine = Path().apply { moveTo(-8f, -47f); lineTo(28f, -50f); lineTo(34f, -21f); lineTo(-2f, -21f); close() }
+    drawPath(spine, body)
+    val front = Path().apply { moveTo(22f, -21f); lineTo(30f, -74f); lineTo(64f, -68f); lineTo(72f, -54f); lineTo(56f, -27f); lineTo(36f, -21f); close() }
+    drawPath(front, body)
+    val shield = Path().apply { moveTo(40f, -70f); lineTo(53f, -97f); lineTo(63f, -94f); lineTo(60f, -67f); close() }
+    drawPath(shield, Color(0xFF1E293B).copy(alpha = 0.58f))
+    drawPath(shield, Color(0xFF94A3B8).copy(alpha = 0.7f), style = Stroke(width = 1.6f))
+    drawLine(Color(0xFFE0F2FE), Offset(46f, -64f), Offset(69f, -55f), strokeWidth = 3f, cap = StrokeCap.Round)
+    drawLine(accent, Offset(-70f, -44f), Offset(-14f, -37f), strokeWidth = 3.2f, cap = StrokeCap.Round)
+    val seat = Path().apply { moveTo(-65f, -59f); lineTo(-30f, -58f); lineTo(-20f, -49f); lineTo(-2f, -49f); lineTo(-4f, -41f); lineTo(-62f, -48f); close() }
+    drawPath(seat, Color(0xFF111827))
+}
+
+private fun DrawScope.drawRxKingBody(body: Brush, accent: Color) {
+    // Legendary naked sport Yamaha RX King: iconic teardrop fuel tank, round classic headlamp, flat bench seat!
+    // Steel cradle frame tube
+    drawLine(Color(0xFF334155), Offset(-16f, -46f), Offset(34f, -56f), strokeWidth = 4.5f, cap = StrokeCap.Round)
+    // Iconic RX King boxy/teardrop gas tank
+    val tank = Path().apply {
+        moveTo(-6f, -52f)
+        lineTo(12f, -68f)
+        lineTo(36f, -66f)
+        lineTo(40f, -52f)
+        lineTo(12f, -46f)
         close()
     }
-    drawPath(seat, Color(0xFF111827))
+    drawPath(tank, body)
+    drawLine(accent, Offset(4f, -59f), Offset(34f, -58f), strokeWidth = 3.2f, cap = StrokeCap.Round)
+    drawLine(Color.White.copy(alpha = 0.5f), Offset(10f, -64f), Offset(32f, -63f), strokeWidth = 1.6f)
+    // Side battery box cover
+    drawRoundRect(body, Offset(-32f, -50f), Size(26f, 16f), CornerRadius(4f, 4f))
+    // Classic flat bench seat + chrome tail grab bar
+    drawRoundRect(Color(0xFF0F172A), Offset(-68f, -60f), Size(66f, 11f), CornerRadius(4f, 4f))
+    drawArc(
+        color = Color(0xFFD8E1EC),
+        startAngle = 150f,
+        sweepAngle = 110f,
+        useCenter = false,
+        topLeft = Offset(-78f, -64f),
+        size = Size(18f, 14f),
+        style = Stroke(width = 2.6f, cap = StrokeCap.Round),
+    )
+    // Classic round headlamp bucket + chrome bezel
+    drawCircle(Color(0xFF1F2937), radius = 9.5f, center = Offset(52f, -66f))
+    drawCircle(Color(0xFFE2E8F0), radius = 9.5f, center = Offset(52f, -66f), style = Stroke(width = 1.8f))
+    // Rear chrome fender tip
+    drawLine(Color(0xFFD8E1EC), Offset(-68f, -50f), Offset(-78f, -42f), strokeWidth = 4f, cap = StrokeCap.Round)
 }
 
 private fun lightenColor(c: Color, factor: Float): Color = Color(
