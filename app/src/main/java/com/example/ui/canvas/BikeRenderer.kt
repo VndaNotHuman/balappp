@@ -199,6 +199,24 @@ private fun geometryFor(style: BikeBodyStyle): BikeGeometry = when (style) {
         exhaustTipX = -108f, exhaustTipY = -19f, headlightX = 66f, headlightY = -44f,
         taillightX = -84f, taillightY = -36f,
     )
+    BikeBodyStyle.BIG_SPORT -> BikeGeometry(
+        rearAxleX = -62f, frontAxleX = 64f, wheelRadius = 26f,
+        seatY = -60f, handleX = 39f, handleY = -74f, footX = -14f, footY = -27f,
+        exhaustTipX = -88f, exhaustTipY = -40f, headlightX = 72f, headlightY = -64f,
+        taillightX = -80f, taillightY = -68f,
+    )
+    BikeBodyStyle.BIG_NAKED -> BikeGeometry(
+        rearAxleX = -60f, frontAxleX = 62f, wheelRadius = 26f,
+        seatY = -61f, handleX = 34f, handleY = -82f, footX = -12f, footY = -27f,
+        exhaustTipX = -84f, exhaustTipY = -34f, headlightX = 64f, headlightY = -68f,
+        taillightX = -78f, taillightY = -66f,
+    )
+    BikeBodyStyle.BIG_SUPERBIKE -> BikeGeometry(
+        rearAxleX = -64f, frontAxleX = 67f, wheelRadius = 26.5f,
+        seatY = -61f, handleX = 43f, handleY = -71f, footX = -18f, footY = -29f,
+        exhaustTipX = -92f, exhaustTipY = -43f, headlightX = 76f, headlightY = -61f,
+        taillightX = -84f, taillightY = -70f,
+    )
 }
 
 /**
@@ -411,6 +429,10 @@ fun DrawScope.drawDetailedBike(
             BikeBodyStyle.SLEEP_SATRIA_250,
             BikeBodyStyle.SLEEP_FFA_300,
             -> drawSleepEngineBody(g, bike.bodyStyle, bodyBrush, accent, primary)
+            BikeBodyStyle.BIG_SPORT,
+            BikeBodyStyle.BIG_NAKED,
+            BikeBodyStyle.BIG_SUPERBIKE,
+            -> drawBigBikeBody(g, bike.bodyStyle, bodyBrush, accent, primary)
         }
 
         // Custom seat color overlay
@@ -1535,6 +1557,76 @@ private fun DrawScope.drawSleepEngineBody(
     if (is250) {
         drawRoundRect(Color(0xFF60A5FA).copy(alpha = 0.78f), Offset(32f, -29f), Size(10f, 16f), CornerRadius(2f, 2f))
     }
+}
+
+private fun DrawScope.drawBigBikeBody(
+    g: BikeGeometry,
+    style: BikeBodyStyle,
+    bodyBrush: Brush,
+    accent: Color,
+    primary: Color,
+) {
+    val isNaked = style == BikeBodyStyle.BIG_NAKED
+    val isSuperbike = style == BikeBodyStyle.BIG_SUPERBIKE
+    // Heavy twin-spar aluminum frame
+    drawLine(Color(0xFF94A3B8), Offset(g.rearAxleX + 18f, -44f), Offset(g.handleX - 6f, -62f), strokeWidth = 9f, cap = StrokeCap.Round)
+    // Aggressive swingarm
+    drawLine(Color(0xFF475569), Offset(g.rearAxleX, -g.wheelRadius), Offset(-14f, -31f), strokeWidth = 8.5f, cap = StrokeCap.Round)
+    // Sculpted fuel tank
+    val tankPath = Path().apply {
+        moveTo(-18f, -54f)
+        quadraticTo(6f, -86f, 34f, -73f)
+        lineTo(38f, -52f)
+        lineTo(-14f, -46f)
+        close()
+    }
+    drawPath(tankPath, bodyBrush)
+    drawPath(tankPath, accent.copy(alpha = 0.55f), style = Stroke(width = 1.6f))
+    // Massive radiator behind front wheel
+    drawRoundRect(Color(0xFF334155), Offset(28f, -48f), Size(11f, 28f), CornerRadius(2f, 2f))
+    // Engine block casing
+    drawRoundRect(Color(0xFF1E293B), Offset(-18f, -48f), Size(44f, 26f), CornerRadius(5f, 5f))
+    drawRoundRect(Color(0xFF64748B), Offset(-10f, -42f), Size(22f, 12f), CornerRadius(3f, 3f))
+    if (!isNaked) {
+        // Full aero fairing + belly pan
+        val fairingPath = Path().apply {
+            moveTo(-16f, -24f)
+            lineTo(38f, -22f)
+            lineTo(if (isSuperbike) 74f else 68f, -56f)
+            lineTo(44f, -76f)
+            lineTo(14f, -58f)
+            close()
+        }
+        drawPath(fairingPath, bodyBrush)
+        // Winglet aero fin for superbike
+        if (isSuperbike) {
+            drawLine(accent, Offset(52f, -54f), Offset(72f, -48f), strokeWidth = 4f, cap = StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = 0.8f), Offset(40f, -76f), Offset(58f, -88f), strokeWidth = 2.6f, cap = StrokeCap.Round)
+        }
+        // Racing windshield bubble
+        val screen = Path().apply {
+            moveTo(34f, -74f)
+            quadraticTo(50f, -94f, 64f, -70f)
+            close()
+        }
+        drawPath(screen, Color(0x8893C5FD))
+    } else {
+        // Streetfighter headlight cowl & upright bar riser
+        drawRoundRect(primary, Offset(52f, -76f), Size(16f, 14f), CornerRadius(5f, 5f))
+        drawLine(Color(0xFFE2E8F0), Offset(g.handleX, g.handleY + 12f), Offset(g.handleX - 4f, g.handleY), strokeWidth = 4.5f, cap = StrokeCap.Round)
+    }
+    // High-swept sharp tail cowl
+    val tail = Path().apply {
+        moveTo(-18f, -55f)
+        lineTo(g.taillightX, g.taillightY - 4f)
+        lineTo(g.taillightX + 6f, g.taillightY + 6f)
+        lineTo(-14f, -46f)
+        close()
+    }
+    drawPath(tail, bodyBrush)
+    drawLine(accent, Offset(-16f, -53f), Offset(g.taillightX + 4f, g.taillightY), strokeWidth = 2.6f, cap = StrokeCap.Round)
+    // Two-piece racing seat
+    drawRoundRect(Color(0xFF0B0F19), Offset(-48f, g.seatY - 4f), Size(38f, 7f), CornerRadius(3f, 3f))
 }
 
 private fun lightenColor(c: Color, factor: Float): Color = Color(

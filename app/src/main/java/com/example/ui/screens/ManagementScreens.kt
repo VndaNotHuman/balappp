@@ -47,6 +47,9 @@ fun OwnedWorkshopScreen(
     onOpenMechanicDuel: () -> Unit = {},
     onOpenRareTips: () -> Unit = {},
     onOpenNightMarket: () -> Unit = {},
+    onSubmitCustomOrder: (String, CustomOrderTune) -> Unit = { _, _ -> },
+    onRejectCustomOrder: (String) -> Unit = {},
+    onToggleCustomOrderHelper: (String, String) -> Unit = { _, _ -> },
 ) {
     BackHandler { onBack() }
     val ow = state.progress.ownedWorkshop
@@ -99,6 +102,14 @@ fun OwnedWorkshopScreen(
                         Text("Pasar Malam", fontSize = 10.sp, color = NitroCyan)
                     }
                 }
+            }
+            item {
+                CustomOrdersSection(
+                    orders = state.progress.customOrders,
+                    onSubmitOrder = onSubmitCustomOrder,
+                    onRejectOrder = onRejectCustomOrder,
+                    onToggleHelper = onToggleCustomOrderHelper,
+                )
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -432,6 +432,8 @@ enum class JockeyControlMode(val key: String, val label: String) {
     SELF("self", "Sendiri"),
     RENTAL("rental", "Joki Sewa"),
     PERMANENT("permanent", "Joki Permanen"),
+    SECOND("second", "Joki Kedua"),
+    ROOKIE("rookie", "Raka (Cadangan)"),
 }
 
 /**

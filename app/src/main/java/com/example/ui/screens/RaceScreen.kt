@@ -152,8 +152,12 @@ fun RaceScreen(
     onScrubReplay: (Float) -> Unit = {},
     onGiveJockeyInstruction: (JockeyInstruction) -> Unit = {},
     onSelectDriverMode: (JockeyControlMode) -> Unit = {},
+    onShiftDown: () -> Unit = {},
+    onInstructJockeyDownshift: () -> Unit = {},
+    onToggleManualShift: () -> Unit = {},
 ) {
     var showPinkSlipConfirm by remember { mutableStateOf(false) }
+    var showTacticHelp by remember { mutableStateOf(false) }
     BackHandler {
         if (snapshot.phase == RacePhase.REPLAY) {
             onCloseReplay()
@@ -908,7 +912,7 @@ fun RaceScreen(
                                 )
                             }
 
-                            val nitroReady = !snapshot.player.nitroUsed
+                            val nitroReady = snapshot.nitroChargesLeft > 0
                             val nitroActive = snapshot.player.nitroActiveTimer > 0f
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -943,7 +947,11 @@ fun RaceScreen(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = if (snapshot.player.nitroUsed && !nitroActive) "NITRO HABIS" else "NITRO",
+                                    text = when {
+                                        !nitroReady && !nitroActive -> "NITRO HABIS"
+                                        snapshot.nitroChargesLeft > 1 -> "NITRO ×${snapshot.nitroChargesLeft}"
+                                        else -> "NITRO"
+                                    },
                                     fontWeight = FontWeight.Black,
                                     fontSize = 13.sp,
                                     color = when {
@@ -956,44 +964,152 @@ fun RaceScreen(
                         }
                     }
 
-                    // Live tactical instructions when AI Jockey drives!
+                    // Live 5 tactical instructions + extra TURUN GIGI/KICKDOWN when AI Jockey drives!
                     if (isRacing && snapshot.isAiDrivingPlayerBike && snapshot.mode != RaceMode.ROOKIE_DEBUT) {
                         Column(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            snapshot.jockeyLiveComment?.let { cmt ->
-                                Text(
-                                    text = cmt,
-                                    color = TachGreen,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                            if (showTacticHelp) {
+                                Surface(
+                                    color = Color(0xEE0A1020),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier
-                                        .background(Color(0xCC090D16), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
+                                        .border(1.dp, NitroCyan.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        JockeyInstruction.entries.forEach { instr ->
+                                            Text(
+                                                "${instr.shortLabel}: ${instr.helpText}",
+                                                color = Color.White,
+                                                fontSize = 8.5.sp,
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                snapshot.jockeyLiveComment?.let { cmt ->
+                                    Text(
+                                        text = cmt,
+                                        color = TachGreen,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .background(Color(0xCC090D16), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                                if (snapshot.instructionCooldownSec > 0f) {
+                                    Text(
+                                        "CD ${"%.1f".format(snapshot.instructionCooldownSec)}s",
+                                        color = SodiumAmber,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier
+                                            .background(Color(0xCC090D16), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                                Surface(
+                                    color = if (showTacticHelp) NitroCyan else Color(0xCC151E30),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .border(1.dp, NitroCyan, CircleShape)
+                                        .clip(CircleShape)
+                                        .clickable { showTacticHelp = !showTacticHelp }
+                                        .testTag("jockey_tactic_help_btn"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("?", color = if (showTacticHelp) Color(0xFF001C26) else NitroCyan, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // Extra downshift / kickdown jockey command outside the 5 tactic buttons
+                                val dsReady = snapshot.downshiftCooldownSec <= 0f
+                                Surface(
+                                    color = if (dsReady) Color(0xDD2E1B08) else Color(0x66151E30),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .border(1.dp, if (dsReady) SodiumAmber else NightBorder, RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = dsReady) { onInstructJockeyDownshift() }
+                                        .testTag("jockey_downshift_btn"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                        Text(
+                                            text = if (isManual) "TURUN\nGIGI" else "KICK\nDOWN",
+                                            fontSize = 8.sp,
+                                            lineHeight = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            textAlign = TextAlign.Center,
+                                            color = if (dsReady) SodiumAmber else TextSecondary,
+                                        )
+                                    }
+                                }
+
                                 val cdReady = snapshot.instructionCooldownSec <= 0f
                                 JockeyInstruction.entries.forEach { instr ->
                                     val selected = snapshot.jockeyInstruction == instr
+                                    val isMomentum = instr == JockeyInstruction.MOMENTUM
+                                    val glowMom = isMomentum && snapshot.momentumWindowOpen && snapshot.momentumUsesLeft > 0
+                                    val momExhausted = isMomentum && snapshot.momentumUsesLeft <= 0
+                                    val enabled = cdReady && !momExhausted
                                     Surface(
-                                        color = if (selected) NitroCyan else if (cdReady) Color(0xDD111A2C) else Color(0x88111A2C),
+                                        color = when {
+                                            glowMom -> Color(0xEE3B2C04)
+                                            selected -> NitroCyan
+                                            enabled -> Color(0xDD111A2C)
+                                            else -> Color(0x66111A2C)
+                                        },
                                         shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier
                                             .height(48.dp)
-                                            .border(1.dp, if (selected) Color.White else if (cdReady) NitroCyan else NightBorder, RoundedCornerShape(8.dp))
+                                            .border(
+                                                width = if (glowMom) 2.5.dp else 1.dp,
+                                                color = when {
+                                                    glowMom -> CoinGold
+                                                    selected -> Color.White
+                                                    enabled -> NitroCyan
+                                                    else -> NightBorder
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                            )
                                             .clip(RoundedCornerShape(8.dp))
-                                            .clickable(enabled = cdReady) { onGiveJockeyInstruction(instr) }
+                                            .clickable(enabled = enabled) { onGiveJockeyInstruction(instr) }
                                             .testTag("jockey_instr_${instr.key}"),
                                     ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(horizontal = 7.dp),
+                                        ) {
                                             Text(
                                                 text = instr.shortLabel,
-                                                fontSize = 9.5.sp,
+                                                fontSize = 9.sp,
                                                 fontWeight = FontWeight.Black,
-                                                color = if (selected) Color(0xFF001C26) else if (cdReady) Color.White else TextSecondary,
+                                                color = when {
+                                                    glowMom -> CoinGold
+                                                    selected -> Color(0xFF001C26)
+                                                    enabled -> Color.White
+                                                    else -> TextSecondary
+                                                },
                                             )
+                                            if (isMomentum) {
+                                                Text(
+                                                    text = if (glowMom) "TARIK! (${snapshot.momentumUsesLeft})" else "×${snapshot.momentumUsesLeft}",
+                                                    fontSize = 7.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (glowMom) Color.White else SodiumAmber,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1085,12 +1201,30 @@ fun RaceScreen(
                             }
 
                             if (isManual) {
+                                // Manual downshift button + shift up button
+                                val canDown = snapshot.player.gear > 1 && snapshot.downshiftCooldownSec <= 0f
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(width = 76.dp, height = 74.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (canDown) Color(0xDD2E1B08) else Color(0x55121826))
+                                        .border(1.5.dp, if (canDown) SodiumAmber else NightBorder, RoundedCornerShape(16.dp))
+                                        .clickable(enabled = canDown) { onShiftDown() }
+                                        .testTag("shift_down_button"),
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("GIGI -", fontWeight = FontWeight.Black, fontSize = 13.sp, color = if (canDown) SodiumAmber else TextSecondary)
+                                        Text("${snapshot.player.gear} → ${(snapshot.player.gear - 1).coerceAtLeast(1)}", fontSize = 9.sp, color = TextSecondary)
+                                    }
+                                }
+
                                 val inGreen = snapshot.player.rpmNormalized in snapshot.greenZoneLow..snapshot.greenZoneHigh
                                 val canShift = snapshot.player.gear < 5
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(width = 106.dp, height = 82.dp)
+                                        .size(width = 104.dp, height = 82.dp)
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(
                                             when {
@@ -1121,6 +1255,24 @@ fun RaceScreen(
                                             fontSize = 11.sp,
                                             color = if (inGreen && canShift) Color(0xFF002111) else TextSecondary,
                                         )
+                                    }
+                                }
+                            } else {
+                                // Matic CVT Kickdown button
+                                val canKick = snapshot.downshiftCooldownSec <= 0f
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(width = 88.dp, height = 74.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (canKick) Color(0xDD2E1B08) else Color(0x55121826))
+                                        .border(1.5.dp, if (canKick) SodiumAmber else NightBorder, RoundedCornerShape(16.dp))
+                                        .clickable(enabled = canKick) { onShiftDown() }
+                                        .testTag("kickdown_button"),
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("KICKDOWN", fontWeight = FontWeight.Black, fontSize = 11.sp, color = if (canKick) SodiumAmber else TextSecondary)
+                                        Text("CVT Boost", fontSize = 8.5.sp, color = TextSecondary)
                                     }
                                 }
                             }
@@ -1298,6 +1450,24 @@ fun RaceScreen(
                                         text = snapshot.opponentSetup.rivalStyle.label,
                                         fontSize = 10.sp,
                                         color = Color(0xFFFF8AA0),
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                                val threatCol = when (snapshot.opponentThreat.stars) {
+                                    1 -> TachGreen
+                                    2 -> NitroCyan
+                                    3 -> SodiumAmber
+                                    else -> RedlineCrimson
+                                }
+                                Surface(
+                                    color = threatCol.copy(alpha = 0.2f),
+                                    shape = RoundedCornerShape(99.dp),
+                                ) {
+                                    Text(
+                                        text = "Ancaman: ${snapshot.opponentThreat.label}",
+                                        fontSize = 9.5.sp,
+                                        color = threatCol,
                                         fontWeight = FontWeight.Black,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                     )
@@ -1641,41 +1811,85 @@ fun RaceScreen(
                             )
                         }
 
-                        // Pre-race Driver Toggle on ALL modes (Kamu vs Joki Permanen)
+                        // Scrutineering warning if any
+                        snapshot.scrutineeringNote?.let { note ->
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Scrutineering: $note",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (snapshot.scrutineeringDisqualifiedOpp) TachGreen else RedlineCrimson,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+
+                        // Pre-race Driver Toggle on ALL modes (Kamu / Joki Permanen / Joki Kedua / Raka)
                         if (snapshot.mode != RaceMode.ROOKIE_DEBUT && snapshot.mode != RaceMode.JOCKEY_SPAR && !snapshot.isSpectatorDuel) {
                             Spacer(Modifier.height(6.dp))
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val selfSelected = snapshot.jockeyControlMode == JockeyControlMode.SELF
-                                val permSelected = snapshot.jockeyControlMode == JockeyControlMode.PERMANENT
-                                Surface(
-                                    color = if (selfSelected) SodiumAmber else Color(0xFF162033),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { onSelectDriverMode(JockeyControlMode.SELF) }
-                                        .testTag("driver_mode_self"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                        Text("Kamu", fontSize = 11.sp, fontWeight = FontWeight.Black, color = if (selfSelected) Color(0xFF1A1000) else Color.White)
+                                val driverOpts = listOf(
+                                    JockeyControlMode.SELF to "Kamu",
+                                    JockeyControlMode.PERMANENT to "Permanen",
+                                    JockeyControlMode.SECOND to "Joki 2",
+                                    JockeyControlMode.ROOKIE to "Raka",
+                                )
+                                driverOpts.forEach { (dm, label) ->
+                                    val sel = snapshot.jockeyControlMode == dm
+                                    val bg = when {
+                                        sel && dm == JockeyControlMode.SELF -> SodiumAmber
+                                        sel && dm == JockeyControlMode.PERMANENT -> NitroCyan
+                                        sel && dm == JockeyControlMode.SECOND -> Color(0xFFA855F7)
+                                        sel && dm == JockeyControlMode.ROOKIE -> TachGreen
+                                        else -> Color(0xFF162033)
+                                    }
+                                    Surface(
+                                        color = bg,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onSelectDriverMode(dm) }
+                                            .testTag("driver_mode_${dm.key}"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Black, color = if (sel && dm != JockeyControlMode.SECOND) Color(0xFF0A0D16) else Color.White)
+                                        }
                                     }
                                 }
+                            }
+                            if (isManual && !snapshot.isAiDrivingPlayerBike) {
+                                Spacer(Modifier.height(4.dp))
                                 Surface(
-                                    color = if (permSelected) NitroCyan else Color(0xFF162033),
+                                    color = if (snapshot.manualShiftMode) SodiumAmber.copy(alpha = 0.25f) else Color(0xFF162033),
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier
-                                        .height(48.dp)
+                                        .height(40.dp)
+                                        .border(1.dp, if (snapshot.manualShiftMode) SodiumAmber else NightBorder, RoundedCornerShape(8.dp))
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable { onSelectDriverMode(JockeyControlMode.PERMANENT) }
-                                        .testTag("driver_mode_jockey"),
+                                        .clickable { onToggleManualShift() }
+                                        .testTag("toggle_manual_shift"),
                                 ) {
                                     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                        Text("Joki Permanen", fontSize = 11.sp, fontWeight = FontWeight.Black, color = if (permSelected) Color(0xFF001C26) else Color.White)
+                                        Text(
+                                            text = if (snapshot.manualShiftMode) "Mode Gigi: MANUAL (Naik & Turun)" else "Mode Gigi: STANDAR",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (snapshot.manualShiftMode) SodiumAmber else TextSecondary,
+                                        )
                                     }
                                 }
+                            }
+                            if (snapshot.jockeyAutoSuggestRaka) {
+                                Text(
+                                    text = "Saran: Joki permanen sibuk/cedera, Raka siap turun sebagai cadangan!",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TachGreen,
+                                    textAlign = TextAlign.Center,
+                                )
                             }
                             if (!snapshot.jockeyCanRun && snapshot.jockeyRefusalReason != null) {
                                 Text(

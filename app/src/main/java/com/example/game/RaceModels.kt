@@ -8,18 +8,22 @@ import com.example.data.BikeVisualUpgrades
 import com.example.data.CarbEvalResult
 import com.example.data.CareerStage
 import com.example.data.ComputedBikeStats
+import com.example.data.ContractedJockey
 import com.example.data.ExhaustBrand
 import com.example.data.FuelType
 import com.example.data.GhostRecording
 import com.example.data.JockeyControlMode
 import com.example.data.JockeyInstruction
 import com.example.data.JockeyProfile
+import com.example.data.JockeyTrait
 import com.example.data.MechanicDuelStyle
 import com.example.data.NpcJockeyPersonality
+import com.example.data.OpponentThreatLevel
 import com.example.data.RaceDistance
 import com.example.data.RaceMode
 import com.example.data.RentalJockeyDef
 import com.example.data.RivalStyle
+import com.example.data.RookieState
 import com.example.data.StoryRivalDef
 import com.example.data.TeamMatchState
 import com.example.data.TireCompound
@@ -303,6 +307,27 @@ data class RaceSnapshot(
     val instructionCooldownSec: Float = 0f,
     val jockeyLiveComment: String? = null,
     val isSpectatorDuel: Boolean = false,
+    // ── Sixth Big Update fields ──
+    val activeSecondJockey: ContractedJockey? = null,
+    val activeRookieDriver: RookieState? = null,
+    val manualShiftMode: Boolean = false,
+    val downshiftCooldownSec: Float = 0f,
+    val postDownshiftGeberTimer: Float = 0f,
+    val momentumUsesLeft: Int = 2,
+    val momentumStartUsed: Boolean = false,
+    val momentumMidUsed: Boolean = false,
+    val momentumActiveTimer: Float = 0f,
+    val momentumWindowOpen: Boolean = false,
+    val nitroChargesLeft: Int = 1,
+    val nitroPowerMult: Float = 1.0f,
+    val driverFatiguePct: Int = 0,
+    val driverTrait: JockeyTrait? = null,
+    val opponentThreat: OpponentThreatLevel = OpponentThreatLevel.BALANCED,
+    val opponentBannedParts: Boolean = false,
+    val playerBannedParts: Boolean = false,
+    val scrutineeringDisqualifiedOpp: Boolean = false,
+    val scrutineeringNote: String? = null,
+    val jockeyAutoSuggestRaka: Boolean = false,
     val feedback: RaceFeedback? = null,
     val particles: List<RaceParticle> = emptyList(),
     val policeChase: PoliceChaseState? = null,

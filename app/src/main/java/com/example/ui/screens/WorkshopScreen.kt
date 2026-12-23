@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.BigBikePartType
 import com.example.data.BikeCatalog
 import com.example.data.BikeCustomization
 import com.example.data.BikeTuning
@@ -140,6 +141,9 @@ fun WorkshopScreen(
     onOpenPartsMarket: () -> Unit = {},
     onOpenRestoration: () -> Unit = {},
     onOpenSponsorContracts: () -> Unit = {},
+    onUpgradeBigBikePart: (String, BigBikePartType) -> Unit = { _, _ -> },
+    onToggleBlackMarketItem: (String, String) -> Unit = { _, _ -> },
+    onOpenBlackMarket: () -> Unit = {},
     onStartRace: () -> Unit,
     onToggleMute: () -> Unit,
     onClearNotice: () -> Unit,
@@ -392,6 +396,7 @@ fun WorkshopScreen(
                     when (activeTab) {
                         0 -> UpgradeTabContent(
                             bike = engBike,
+                            chassisBike = bike,
                             upgrades = upgrades,
                             stats = stats,
                             parts = parts,
@@ -400,10 +405,16 @@ fun WorkshopScreen(
                             equippedTire = equippedTire,
                             unlockedRarePartIds = uiState.progress.unlockedRarePartIds,
                             equippedRarePartIds = uiState.progress.equippedRarePartsByBike[bike.id].orEmpty(),
+                            bigBikePartLevels = uiState.progress.bigBikePartsOf(bike.id),
+                            ownedBlackMarketIds = uiState.progress.blackMarket.ownedItemIds,
+                            equippedBlackMarketIds = uiState.progress.blackMarket.equippedItemsByBike[bike.id].orEmpty(),
                             onUpgradeEngineSpec = { onUpgradeEngineSpec(bike.id) },
                             onUpgradePart = { onUpgradePart(bike.id, it) },
                             onSelectTire = { onSelectTireCompound(bike.id, it) },
                             onToggleRarePart = { onToggleRarePart(bike.id, it) },
+                            onUpgradeBigBikePart = { onUpgradeBigBikePart(bike.id, it) },
+                            onToggleBlackMarketItem = { onToggleBlackMarketItem(bike.id, it) },
+                            onOpenBlackMarket = onOpenBlackMarket,
                             modifier = Modifier.weight(1f),
                         )
 
@@ -489,6 +500,7 @@ fun WorkshopScreen(
 @Composable
 private fun UpgradeTabContent(
     bike: com.example.data.BikeDefinition,
+    chassisBike: com.example.data.BikeDefinition,
     upgrades: com.example.data.BikeUpgradeState,
     stats: com.example.data.ComputedBikeStats,
     parts: List<UpgradePart>,
@@ -497,10 +509,16 @@ private fun UpgradeTabContent(
     equippedTire: TireCompound,
     unlockedRarePartIds: Set<String>,
     equippedRarePartIds: Set<String>,
+    bigBikePartLevels: Map<String, Int>,
+    ownedBlackMarketIds: Set<String>,
+    equippedBlackMarketIds: Set<String>,
     onUpgradeEngineSpec: () -> Unit,
     onUpgradePart: (UpgradePart) -> Unit,
     onSelectTire: (TireCompound) -> Unit,
     onToggleRarePart: (String) -> Unit,
+    onUpgradeBigBikePart: (BigBikePartType) -> Unit,
+    onToggleBlackMarketItem: (String) -> Unit,
+    onOpenBlackMarket: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -739,6 +757,29 @@ private fun UpgradeTabContent(
                     }
                 }
             }
+        }
+
+        if (chassisBike.isBigBike) {
+            item(key = "big_bike_parts_panel") {
+                Spacer(Modifier.height(4.dp))
+                BigBikePartsPanel(
+                    bikeId = chassisBike.id,
+                    partLevels = bigBikePartLevels,
+                    coins = coins,
+                    onUpgradePart = { _, part -> onUpgradeBigBikePart(part) },
+                )
+            }
+        }
+
+        item(key = "black_market_equip_panel") {
+            Spacer(Modifier.height(4.dp))
+            BlackMarketEquipPanel(
+                bikeId = chassisBike.id,
+                ownedItemIds = ownedBlackMarketIds,
+                equippedItemIds = equippedBlackMarketIds,
+                onToggleEquip = { _, itemId -> onToggleBlackMarketItem(itemId) },
+                onOpenBlackMarket = onOpenBlackMarket,
+            )
         }
     }
 }

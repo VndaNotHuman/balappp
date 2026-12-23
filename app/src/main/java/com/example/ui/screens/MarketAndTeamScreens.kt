@@ -282,6 +282,10 @@ fun TeamAndMissionsScreen(
     onInvestJockeyBusiness: () -> Unit = {},
     onToggleRookieAtBiz: () -> Unit = {},
     onStartJockeyDuel: () -> Unit = {},
+    onRecruitSecondJockey: (String) -> Unit = {},
+    onRenewSecondJockey: () -> Unit = {},
+    onReleaseSecondJockey: () -> Unit = {},
+    onRespondTransferOffer: (Boolean) -> Unit = {},
     onClearNotice: () -> Unit,
 ) {
     BackHandler { onBack() }
@@ -413,6 +417,15 @@ fun TeamAndMissionsScreen(
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    item {
+                        JockeyTransferSection(
+                            state = uiState,
+                            onRecruitSecond = onRecruitSecondJockey,
+                            onRenewSecond = onRenewSecondJockey,
+                            onReleaseSecond = onReleaseSecondJockey,
+                            onRespondOffer = onRespondTransferOffer,
+                        )
+                    }
                     item {
                         JockeyBusinessCard(
                             biz = uiState.progress.jockeyBusiness,

@@ -2,6 +2,7 @@ package com.example.game
 
 import com.example.data.ActivePermanentJockey
 import com.example.data.BikeCatalog
+import com.example.data.BikeClassTier
 import com.example.data.BikeColorOption
 import com.example.data.BikeCondition
 import com.example.data.BikeCustomization
@@ -9,9 +10,11 @@ import com.example.data.BikeDefinition
 import com.example.data.BikeFrameMod
 import com.example.data.BikeTuning
 import com.example.data.BikeUpgradeState
+import com.example.data.BlackMarketItemDef
 import com.example.data.CarbEvalResult
 import com.example.data.CarbFuelCalculator
 import com.example.data.CareerStage
+import com.example.data.ContractedJockey
 import com.example.data.EcuMapEval
 import com.example.data.ExhaustBrand
 import com.example.data.FuelType
@@ -20,15 +23,18 @@ import com.example.data.GhostRecording
 import com.example.data.JockeyControlMode
 import com.example.data.JockeyInstruction
 import com.example.data.JockeyProfile
+import com.example.data.JockeyTrait
 import com.example.data.MechanicDuelStyle
 import com.example.data.NpcJockeyPersonality
 import com.example.data.OilServiceHelper
+import com.example.data.OpponentThreatLevel
 import com.example.data.RaceDistance
 import com.example.data.RaceMode
 import com.example.data.RarePartDef
 import com.example.data.RentalJockeyDef
 import com.example.data.RivalCatalog
 import com.example.data.RivalStyle
+import com.example.data.RookieState
 import com.example.data.StoryRivalDef
 import com.example.data.Team2v2Format
 import com.example.data.TeamMatchState
@@ -193,15 +199,28 @@ class RaceEngine(
     fun createFfaOpponent(
         playerUpgrades: BikeUpgradeState,
         distance: RaceDistance,
+        referenceBike: BikeDefinition? = null,
+        isContender: Boolean = false,
+        winStreak: Int = 0,
+        loseStreak: Int = 0,
     ): OpponentSetup {
         val profile = RivalCatalog.sleepProfiles.random()
-        val bike = BikeCatalog.byId(profile.bikeId)
+        // Fun FFA mixes ALL bike families (bebek, matic selundupan, 2-tak, big bike 250-1000cc!) while matching tier fairly
+        val pool = when {
+            referenceBike != null && referenceBike.classTier.tier >= 5 -> BikeCatalog.allBikes.filter { it.classTier.tier >= 3 || it.isSmuggled }
+            referenceBike != null && referenceBike.isBigBike -> BikeCatalog.allBikes.filter { it.isBigBike || it.isSmuggled }
+            referenceBike != null && referenceBike.isSleepEngine -> BikeCatalog.allBikes.filter { it.isSleepEngine || it.isSmuggled || it.classTier == BikeClassTier.CC_250 }
+            else -> BikeCatalog.allBikes.filter { !it.isBigBike || it.classTier == BikeClassTier.CC_250 }
+        }.ifEmpty { BikeCatalog.allBikes }
+        val bike = pool.random()
         val color = BikeCatalog.opponentRandomColors.random()
-        val oppTier = (playerUpgrades.engineSpecTier + Random.nextInt(-1, 2)).coerceIn(1, 5)
+        val oppTier = (playerUpgrades.engineSpecTier + (if (isContender) 0 else -1) + Random.nextInt(0, 2)).coerceIn(1, 5)
         val oppParts = BikeCatalog.partsFor(bike).associate { it.key to Random.nextInt(3, 6) }
         val oppUpgrades = BikeUpgradeState(oppTier, oppParts)
         val oppStats = BikeCatalog.computeStats(bike, oppUpgrades)
-        val rewardWin = ((950 + oppTier * 360) * distance.coinMultiplier).toInt()
+        val streakBias = (winStreak.coerceAtMost(6) * 0.014f) - (loseStreak.coerceAtMost(4) * 0.015f)
+        val contenderBias = if (isContender) 0.045f else -0.025f
+        val rewardWin = ((950 + oppTier * 360 + (if (bike.isBigBike) 1400 else 0)) * distance.coinMultiplier).toInt()
         val rewardLose = (220 * distance.coinMultiplier).toInt()
 
         return OpponentSetup(
@@ -212,14 +231,16 @@ class RaceEngine(
             upgrades = oppUpgrades,
             stats = oppStats,
             visualUpgrades = oppUpgrades.visualUpgradesFor(bike),
-            skillMultiplier = (0.97f + Random.nextFloat() * 0.11f + profile.style.topEndBias).coerceIn(0.92f, 1.14f),
-            launchDelaySec = (0.06f + profile.style.launchDelayBias + Random.nextFloat() * 0.05f).coerceIn(0.02f, 0.22f),
-            launchBonus = (0.10f + profile.style.launchBonusBias).coerceIn(0.0f, 0.30f),
-            shiftAccuracy = (0.78f + profile.style.shiftAccBias).coerceIn(0.55f, 0.96f),
+            skillMultiplier = (0.95f + contenderBias + streakBias + Random.nextFloat() * 0.08f + profile.style.topEndBias).coerceIn(0.88f, 1.18f),
+            launchDelaySec = (0.06f + profile.style.launchDelayBias + Random.nextFloat() * 0.05f - (if (isContender) 0.02f else 0f)).coerceIn(0.02f, 0.22f),
+            launchBonus = (0.10f + profile.style.launchBonusBias + (if (isContender) 0.04f else 0f)).coerceIn(0.0f, 0.32f),
+            shiftAccuracy = (0.78f + profile.style.shiftAccBias + (if (isContender) 0.06f else 0f)).coerceIn(0.55f, 0.96f),
             nitroTriggerFraction = 0.38f + Random.nextFloat() * 0.26f,
             willFalseStart = false,
             rewardCoinsWin = rewardWin,
             rewardCoinsLose = rewardLose,
+            hasOilCooler = Random.nextFloat() < 0.45f,
+            hasAntiOverheat = isContender && Random.nextFloat() < 0.35f,
         )
     }
 
@@ -329,6 +350,14 @@ class RaceEngine(
         isSpectatorDuel: Boolean = false,
         jockeyCanRun: Boolean = true,
         jockeyRefusalReason: String? = null,
+        secondJockey: ContractedJockey? = null,
+        rookieDriver: RookieState? = null,
+        blackMarketItems: List<BlackMarketItemDef> = emptyList(),
+        bigBikePartLevels: Map<String, Int> = emptyMap(),
+        manualShiftMode: Boolean = false,
+        driverWinStreak: Int = 0,
+        driverLoseStreak: Int = 0,
+        jockeyAutoSuggestRaka: Boolean = false,
     ): RaceSnapshot {
         gasHeld = false
         geberHeld = false
@@ -356,10 +385,14 @@ class RaceEngine(
             !allowsAiJockey -> JockeyControlMode.SELF
             jockeyControlMode == JockeyControlMode.RENTAL && rentalJockey != null -> JockeyControlMode.RENTAL
             jockeyControlMode == JockeyControlMode.PERMANENT && permanentJockey != null && jockeyCanRun -> JockeyControlMode.PERMANENT
+            jockeyControlMode == JockeyControlMode.SECOND && secondJockey != null && jockeyCanRun -> JockeyControlMode.SECOND
+            jockeyControlMode == JockeyControlMode.ROOKIE && rookieDriver != null && jockeyCanRun -> JockeyControlMode.ROOKIE
             else -> JockeyControlMode.SELF
         }
         val activeRental = if (effectiveJockeyMode == JockeyControlMode.RENTAL) rentalJockey else null
         val activePerm = if (effectiveJockeyMode == JockeyControlMode.PERMANENT) permanentJockey else null
+        val activeSecond = if (effectiveJockeyMode == JockeyControlMode.SECOND) secondJockey else null
+        val activeRookie = if (effectiveJockeyMode == JockeyControlMode.ROOKIE) rookieDriver else null
         val isAiDriving = isRelayRace2 || isSpectatorDuel || mode == RaceMode.MECHANIC_DUEL || mode == RaceMode.JOCKEY_DUEL || effectiveJockeyMode != JockeyControlMode.SELF
 
         // If Relay Race 2, AI teammate rides teammate's bike in player lane!
@@ -400,6 +433,8 @@ class RaceEngine(
             frameMod = if (isRelayRace2) BikeFrameMod.STOCK else frameMod,
             ecuEval = if (isRelayRace2) null else ecuEval,
             hasPillionPassenger = if (isRelayRace2) false else hasPillionPassenger,
+            blackMarketItems = if (isRelayRace2) emptyList() else blackMarketItems,
+            bigBikePartLevels = if (isRelayRace2) emptyMap() else bigBikePartLevels,
         )
 
         val helmetHex = when {
@@ -490,8 +525,9 @@ class RaceEngine(
                 )
             }
             mode == RaceMode.FFA_CLASS -> {
-                val f2 = createFfaOpponent(playerUpgrades, distance)
-                val f3 = createFfaOpponent(playerUpgrades, distance)
+                // Always 2-3 close contenders near player skill + mixed bike pack!
+                val f2 = createFfaOpponent(playerUpgrades, distance, riderBike, isContender = true, driverWinStreak, driverLoseStreak)
+                val f3 = createFfaOpponent(playerUpgrades, distance, riderBike, isContender = false, driverWinStreak, driverLoseStreak)
                 nextExtraShiftRpms["ffa2"] = 0.77f
                 nextExtraShiftRpms["ffa3"] = 0.81f
                 listOf(
@@ -522,11 +558,15 @@ class RaceEngine(
             isRelayRace2 -> "AI Teman: ${teamMatchState?.teammateName ?: teammateName}"
             activeRental != null -> "Joki Sewa: ${activeRental.name}"
             activePerm != null -> "Joki: ${activePerm.candidate.name} (Lv.${activePerm.level})"
+            activeSecond != null -> "Joki 2: ${activeSecond.name} (${activeSecond.trait.label})"
+            activeRookie != null -> "Cadangan: ${activeRookie.name} (Lv.${activeRookie.level})"
             else -> "Kamu"
         }
         val driverQuote = when {
             isRelayRace2 -> "Santai bro, giliran gua yang sikat Race 2!"
             activePerm != null -> activePerm.candidate.quoteBefore
+            activeSecond != null -> "\"Siap bos, gua gas sesuai gaya gua!\""
+            activeRookie != null -> "\"Deg-degan dikit bang, tapi gua siap belajar!\""
             activeRental != null -> "Siap bos, gua gas motor lu! (${activeRental.weightKg}kg)"
             else -> null
         }
@@ -575,6 +615,33 @@ class RaceEngine(
             jockeyCanRun = jockeyCanRun,
             jockeyRefusalReason = jockeyRefusalReason,
             isSpectatorDuel = isSpectatorDuel,
+            activeSecondJockey = activeSecond,
+            activeRookieDriver = activeRookie,
+            manualShiftMode = manualShiftMode,
+            nitroChargesLeft = 1 + blackMarketItems.sumOf { it.extraNitroCharges },
+            nitroPowerMult = blackMarketItems.fold(1.0f) { acc, bm -> acc * bm.nitroPowerMult }.coerceAtMost(1.45f),
+            driverFatiguePct = activeSecond?.fatigue ?: 0,
+            driverTrait = activeSecond?.trait,
+            opponentThreat = run {
+                val pScore = playerStats.topSpeedKmh * 0.45f + playerStats.accelRating * 42f
+                val oScore = opponent.stats.topSpeedKmh * 0.45f + opponent.stats.accelRating * 42f * opponent.skillMultiplier
+                val ratio = oScore / pScore.coerceAtLeast(10f)
+                when {
+                    ratio < 0.90f -> OpponentThreatLevel.LIGHT
+                    ratio < 1.04f -> OpponentThreatLevel.BALANCED
+                    ratio < 1.16f -> OpponentThreatLevel.HEAVY
+                    else -> OpponentThreatLevel.ELITE
+                }
+            },
+            playerBannedParts = blackMarketItems.any { it.bannedInOfficial } || riderBike.isSmuggled,
+            opponentBannedParts = opponent.bike.isSmuggled,
+            scrutineeringDisqualifiedOpp = mode == RaceMode.TOURNAMENT && opponent.bike.isSmuggled && Random.nextFloat() < 0.35f,
+            scrutineeringNote = if (mode == RaceMode.TOURNAMENT) {
+                if (blackMarketItems.any { it.bannedInOfficial } || riderBike.isSmuggled) "⚠ Scrutineering: barang gelap terlarang terdeteksi!"
+                else if (opponent.bike.isSmuggled) "Scrutineering resmi memeriksa semua peserta!"
+                else null
+            } else null,
+            jockeyAutoSuggestRaka = jockeyAutoSuggestRaka,
             greenZoneLow = greenLow.coerceIn(0.50f, 0.78f),
             greenZoneHigh = greenHigh.coerceIn(0.80f, 0.95f),
         )
@@ -812,12 +879,112 @@ class RaceEngine(
         )
     }
 
+    /** #6 Downshift for manual/bebek/sport OR Kickdown CVT for matic! */
+    fun shiftDown(current: RaceSnapshot): RaceSnapshot {
+        if (current.phase != RacePhase.RACING) return current
+        if (current.downshiftCooldownSec > 0f) return current
+        val p = current.player
+        if (!current.playerBike.transmission.isManual) {
+            // Matic CVT Kickdown: spikes RPM & snap pull!
+            soundEngine.playClutchSnap()
+            val kickHeat = if (current.playerHasAntiOverheat) 1.5f else 5.5f
+            return current.copy(
+                player = p.copy(
+                    rpmNormalized = (p.rpmNormalized + 0.22f).coerceAtMost(0.95f),
+                    boostTimer = max(p.boostTimer, 0.58f),
+                    speedMs = p.speedMs + 1.8f,
+                    engineTempC = (p.engineTempC + kickHeat).coerceAtMost(if (current.playerHasAntiOverheat) 300f else 145f),
+                    exhaustFlameTimer = 0.28f,
+                ),
+                downshiftCooldownSec = 1.15f,
+                postDownshiftGeberTimer = 2.0f,
+                screenShake = max(current.screenShake, 0.30f),
+                feedback = RaceFeedback("KICKDOWN CVT! NYENTAK", FeedbackTone.GOOD, 0.85f),
+            )
+        }
+        if (p.gear <= 1) return current
+        val nextGear = p.gear - 1
+        val topRatio = p.speedMs / (current.playerStats.topSpeedKmh / 3.6f).coerceAtLeast(10f)
+        val tooFastForGear = (nextGear == 1 && topRatio > 0.42f) || (nextGear == 2 && topRatio > 0.64f) || (nextGear == 3 && topRatio > 0.84f) || (nextGear == 4 && topRatio > 0.96f)
+        val isBig = current.playerBike.isBigBike
+        soundEngine.playShiftPop()
+        return if (tooFastForGear) {
+            val heatSpike = (if (isBig) 12f else 8f) * (if (current.playerHasAntiOverheat) 0.3f else 1f)
+            val newTemp = (p.engineTempC + heatSpike).coerceAtMost(if (current.playerHasAntiOverheat) 300f else 148f)
+            current.copy(
+                player = p.copy(
+                    gear = nextGear,
+                    rpmNormalized = 0.98f,
+                    overRevTimer = 0.85f,
+                    speedMs = max(0f, p.speedMs * 0.94f), // brief wheel lock slip!
+                    engineTempC = newTemp,
+                    perfectShiftStreak = 0,
+                ),
+                downshiftCooldownSec = 0.42f,
+                postDownshiftGeberTimer = 1.6f,
+                screenShake = max(current.screenShake, 0.50f),
+                feedback = RaceFeedback("OVER-REV! BAN SELIP", FeedbackTone.BAD, 1.0f),
+            )
+        } else {
+            current.copy(
+                player = p.copy(
+                    gear = nextGear,
+                    rpmNormalized = (p.rpmNormalized + 0.24f).coerceIn(0.45f, 0.86f),
+                    boostTimer = max(p.boostTimer, 0.64f),
+                    exhaustFlameTimer = 0.30f,
+                ),
+                downshiftCooldownSec = 0.36f,
+                postDownshiftGeberTimer = 2.2f,
+                screenShake = max(current.screenShake, 0.25f),
+                feedback = RaceFeedback("TURUN GIGI $nextGear! SIAP GEBER", FeedbackTone.GOOD, 0.85f),
+            )
+        }
+    }
+
+    /** #6 Extra instruction outside the 5 tactic buttons: tell AI jockey to downshift/kickdown! */
+    fun instructJockeyDownshift(current: RaceSnapshot): RaceSnapshot {
+        if (!current.isAiDrivingPlayerBike || current.phase != RacePhase.RACING) return current
+        if (current.downshiftCooldownSec > 0f) return current
+        val morale = current.activePermanentJockey?.morale ?: current.activeSecondJockey?.morale ?: current.activeRookieDriver?.morale ?: 78
+        val obey = Random.nextFloat() < (0.50f + morale * 0.0046f).coerceIn(0.42f, 0.95f)
+        if (!obey) {
+            return current.copy(
+                downshiftCooldownSec = 1.8f,
+                jockeyLiveComment = "\"Nggak dulu bos, gigi sekarang masih enak!\"",
+                feedback = RaceFeedback("JOKI NGEYEL TURUN GIGI!", FeedbackTone.WARN, 1.1f),
+            )
+        }
+        val isRookie = current.activeRookieDriver != null
+        val mistimed = isRookie && Random.nextFloat() < 0.36f
+        val p = current.player
+        val isManual = current.playerBike.transmission.isManual
+        val nextGear = if (isManual && p.gear > 1) p.gear - 1 else p.gear
+        soundEngine.playShiftPop()
+        return if (mistimed) {
+            current.copy(
+                player = p.copy(gear = nextGear, speedMs = max(0f, p.speedMs * 0.95f), rpmNormalized = 0.94f),
+                downshiftCooldownSec = 1.8f,
+                jockeyLiveComment = "\"Aduh kecepetan turun gigi bos!\"",
+                feedback = RaceFeedback("RAKA SALAH TIMING!", FeedbackTone.BAD, 1.1f),
+            )
+        } else {
+            current.copy(
+                player = p.copy(gear = nextGear, boostTimer = max(p.boostTimer, 0.72f), exhaustFlameTimer = 0.35f, rpmNormalized = (p.rpmNormalized + 0.20f).coerceAtMost(0.90f)),
+                downshiftCooldownSec = 1.5f,
+                postDownshiftGeberTimer = 2.4f,
+                jockeyLiveComment = if (isManual) "\"Turun gigi $nextGear! Nyalip bos!\"" else "\"Kickdown CVT gas!\"",
+                feedback = RaceFeedback(if (isManual) "JOKI TURUN GIGI $nextGear!" else "JOKI KICKDOWN!", FeedbackTone.GOOD, 1.0f),
+            )
+        }
+    }
+
     fun activateNitro(current: RaceSnapshot): RaceSnapshot {
         if (current.phase != RacePhase.RACING) return current
-        if (current.player.nitroUsed) return current
+        if (current.nitroChargesLeft <= 0 && current.player.nitroUsed) return current
 
         soundEngine.playNitro()
         val p = current.player
+        val nextCharges = (current.nitroChargesLeft - 1).coerceAtLeast(0)
         val nitroSparks = buildList {
             for (i in 0..12) {
                 add(
@@ -844,13 +1011,14 @@ class RaceEngine(
 
         return current.copy(
             player = p.copy(
-                nitroUsed = true,
+                nitroUsed = nextCharges <= 0,
                 nitroActiveTimer = nitroDuration,
                 exhaustFlameTimer = 0.55f,
                 wheelieAngleDeg = max(p.wheelieAngleDeg, 9f),
             ),
+            nitroChargesLeft = nextCharges,
             screenShake = 0.85f,
-            feedback = RaceFeedback("NITRO ON! NGEBUT!", FeedbackTone.NITRO, 1.2f),
+            feedback = RaceFeedback(if (nextCharges > 0) "NITRO ON! (Sisa ${nextCharges}×)" else "NITRO ON! NGEBUT!", FeedbackTone.NITRO, 1.2f),
             particles = (current.particles + nitroSparks).takeLast(125),
         )
     }
@@ -1531,6 +1699,14 @@ class RaceEngine(
             onRaceComplete(result, current.playerBike, recordedFrames.toList())
         }
 
+        val prog = (playerWithFinish.distanceM / current.distance.meters.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val gap = opponentWithFinish.distanceM - playerWithFinish.distanceM
+        val skill = current.activePermanentJockey?.effectiveSkill ?: current.activeSecondJockey?.effectiveSkill ?: current.activeRookieDriver?.skillRating ?: 0.7f
+        val startWinWidth = 0.08f + skill * 0.14f
+        val slipWinOpen = !current.momentumMidUsed && prog >= 0.34f && prog <= 0.88f && ((gap in -8f..28f) || opponentWithFinish.overheatTimer > 0f || opponentWithFinish.overRevTimer > 0f)
+        val startWinOpen = !current.momentumStartUsed && prog <= startWinWidth
+        val momentumOpen = current.momentumUsesLeft > 0 && (startWinOpen || slipWinOpen)
+
         return current.copy(
             phase = nextPhase,
             raceTimeSec = nextRaceTime,
@@ -1546,6 +1722,10 @@ class RaceEngine(
             cameraDistanceM = camDist,
             cameraZoom = 1f,
             instructionCooldownSec = max(0f, current.instructionCooldownSec - dt),
+            downshiftCooldownSec = max(0f, current.downshiftCooldownSec - dt),
+            postDownshiftGeberTimer = max(0f, current.postDownshiftGeberTimer - dt),
+            momentumActiveTimer = max(0f, current.momentumActiveTimer - dt),
+            momentumWindowOpen = momentumOpen,
             feedback = feedback,
             particles = particles.takeLast(125),
             result = result,
@@ -1558,29 +1738,54 @@ class RaceEngine(
         if (!current.isAiDrivingPlayerBike || current.phase != RacePhase.RACING) return current
         if (current.instructionCooldownSec > 0f) return current
         val perm = current.activePermanentJockey
-        val morale = perm?.morale ?: 80
-        val obeyChance = (0.50f + morale * 0.0045f + (if (instruction == JockeyInstruction.MAIN_AMAN) 0.12f else 0f)).coerceIn(0.40f, 0.96f)
+        val second = current.activeSecondJockey
+        val rookie = current.activeRookieDriver
+        val morale = perm?.morale ?: second?.morale ?: rookie?.morale ?: 80
+        val obeyChance = when {
+            rookie != null -> (0.82f + morale * 0.0016f).coerceIn(0.75f, 0.98f)
+            instruction == JockeyInstruction.AMAN -> (0.62f + morale * 0.0040f).coerceIn(0.55f, 0.98f)
+            else -> (0.48f + morale * 0.0046f).coerceIn(0.40f, 0.95f)
+        }
         val obeyed = Random.nextFloat() < obeyChance
-        val comment = if (obeyed) {
-            when (instruction) {
-                JockeyInstruction.GEBER_AWAL -> "\"Siap bos, gua gas pol!\""
-                JockeyInstruction.SIMPAN_TENAGA -> "\"Oke, gua tahan buat ujung!\""
-                JockeyInstruction.JANGAN_WHEELIE -> "\"Siap, ban depan gua tempel aspal!\""
-                JockeyInstruction.PEPET_LAWAN -> "\"Gua pepet terus biar dia panik!\""
-                JockeyInstruction.MAIN_AMAN -> "\"Oke bos, suhu gua jaga adem!\""
-            }
-        } else {
-            "\"Bentar bos, gua ikut feeling gua aja dulu!\""
+        if (!obeyed) {
+            return current.copy(
+                instructionCooldownSec = 3.5f,
+                jockeyLiveComment = "\"Nggak, lagi enak ini — gua ikut feeling gua dulu!\"",
+                feedback = RaceFeedback("JOKI NGEYEL! (Morale $morale%)", FeedbackTone.WARN, 1.4f),
+            )
+        }
+        if (instruction == JockeyInstruction.MOMENTUM) {
+            val hit = current.momentumWindowOpen && current.momentumUsesLeft > 0
+            val prog = current.player.distanceM / current.distance.meters.coerceAtLeast(1f)
+            val isStart = prog < 0.28f
+            val comment = if (hit) "\"PAS MOMENNYA! TARIK +10%!!\"" else "\"Momennya meleset bos, tanggung banget!\""
+            return current.copy(
+                jockeyInstruction = instruction,
+                instructionCooldownSec = 6.5f,
+                momentumUsesLeft = if (hit) (current.momentumUsesLeft - 1).coerceAtLeast(0) else current.momentumUsesLeft,
+                momentumStartUsed = current.momentumStartUsed || (hit && isStart),
+                momentumMidUsed = current.momentumMidUsed || (hit && !isStart),
+                momentumActiveTimer = if (hit) 3.0f else 0.0f,
+                jockeyLiveComment = comment,
+                feedback = RaceFeedback(
+                    if (hit) "MOMENTUM +10% (3 DETIK)!" else "MOMENTUM MELESET!",
+                    if (hit) FeedbackTone.NITRO else FeedbackTone.WARN,
+                    1.5f,
+                ),
+            )
+        }
+        val comment = when (instruction) {
+            JockeyInstruction.FOKUS -> "\"Siap bos, FOKUS gaspol top speed!\""
+            JockeyInstruction.GEBER -> if (current.postDownshiftGeberTimer > 0f) "\"HABIS TURUN GIGI LANGSUNG GEBER! NYENTAK!\"" else "\"Gua geber jaga RPM!\""
+            JockeyInstruction.TAHAN -> "\"Oke, ban depan gua tahan napak aspal!\""
+            JockeyInstruction.AMAN -> "\"Siap bos, main aman jaga suhu!\""
+            JockeyInstruction.MOMENTUM -> "\"Siap cari celah!\""
         }
         return current.copy(
-            jockeyInstruction = if (obeyed) instruction else current.jockeyInstruction,
+            jockeyInstruction = instruction,
             instructionCooldownSec = 3.5f,
             jockeyLiveComment = comment,
-            feedback = RaceFeedback(
-                if (obeyed) "INSTRUKSI: ${instruction.shortLabel}" else "JOKI NGEYEL! (Morale $morale%)",
-                if (obeyed) FeedbackTone.GOOD else FeedbackTone.WARN,
-                1.4f,
-            ),
+            feedback = RaceFeedback("INSTRUKSI: ${instruction.shortLabel}", FeedbackTone.GOOD, 1.3f),
         )
     }
 
@@ -2059,16 +2264,40 @@ class RaceEngine(
         val stats = snapshot.playerStats
         val rental = snapshot.activeRentalJockey
         val perm = snapshot.activePermanentJockey
-        val skill = perm?.effectiveSkill ?: rental?.skillRating ?: (if (snapshot.mode == RaceMode.TEAM_2V2_RELAY) 0.80f else 0.82f)
+        val second = snapshot.activeSecondJockey
+        val rookie = snapshot.activeRookieDriver
+        val rawSkill = when {
+            perm != null -> perm.effectiveSkill
+            second != null -> second.effectiveSkill
+            rookie != null -> rookie.skillRating
+            rental != null -> rental.skillRating
+            snapshot.mode == RaceMode.TEAM_2V2_RELAY -> 0.78f
+            else -> 0.78f
+        }
+        // Apply jockey trait fit & fatigue human errors!
+        val trait = snapshot.driverTrait
+        val traitMult = when {
+            trait == JockeyTrait.RAIN_MASTER && snapshot.weather == WeatherCondition.RAIN -> 1.07f
+            trait == JockeyTrait.BEBEK_ONLY && snapshot.playerBike.isBigBike -> 0.86f
+            trait == JockeyTrait.MOGE_PRO && snapshot.playerBike.isBigBike -> 1.06f
+            trait == JockeyTrait.LAUNCH_BEAST && p.distanceM < 180f -> 1.06f
+            trait == JockeyTrait.LATE_CLOSER && p.distanceM >= snapshot.distance.meters * 0.45f -> 1.06f
+            else -> 1.0f
+        }
+        val fatiguePenalty = (snapshot.driverFatiguePct / 100f) * 0.14f
+        val skill = (rawSkill - fatiguePenalty).coerceIn(0.30f, 0.96f)
         val launchDelay = when {
-            perm != null -> (0.20f - perm.effectiveSkill * 0.14f).coerceIn(0.05f, 0.22f)
+            rookie != null -> (0.28f - rookie.skillRating * 0.10f).coerceIn(0.14f, 0.28f)
+            perm != null -> (0.20f - skill * 0.14f).coerceIn(0.05f, 0.24f)
+            second != null -> (0.22f - skill * 0.13f).coerceIn(0.07f, 0.25f)
             rental != null -> rental.launchDelaySec
-            else -> 0.08f
+            else -> 0.09f
         }
         val shiftAcc = when {
-            perm != null -> (0.58f + perm.effectiveSkill * 0.36f).coerceIn(0.55f, 0.96f)
+            rookie != null -> (0.48f + rookie.skillRating * 0.35f).coerceIn(0.45f, 0.80f)
+            perm != null || second != null -> (0.56f + skill * 0.36f).coerceIn(0.50f, 0.94f)
             rental != null -> rental.shiftAccuracy
-            else -> 0.82f
+            else -> 0.80f
         }
         if (snapshot.raceTimeSec < launchDelay) return p to null
 
@@ -2088,13 +2317,21 @@ class RaceEngine(
             fb = RaceFeedback("${snapshot.activeDriverLabel}: NITRO ON!", FeedbackTone.NITRO, 1.0f)
         }
 
-        val rainFactor = if (snapshot.weather == WeatherCondition.RAIN && snapshot.playerTire != TireCompound.WET) 0.84f else 1.0f
+        val rainFactor = when {
+            snapshot.weather != WeatherCondition.RAIN -> 1.0f
+            trait == JockeyTrait.RAIN_MASTER -> 0.97f
+            snapshot.playerTire == TireCompound.WET -> 0.96f
+            else -> 0.84f
+        }
         val venueGrip = snapshot.trackVenue.gripMult
         val isManual = snapshot.playerBike.transmission.isManual
         val manualTopEnd = if (isManual) 1.045f + streak * 0.012f else 1.0f
-        val topSpeedMs = (stats.topSpeedKmh / 3.6f) * (0.94f + skill * 0.11f) * manualTopEnd * (if (nitroActive > 0f) 1.19f else 1.0f)
-        val baseAccel = (4.25f + stats.accelRating * 2.85f + stats.gripBonus * 2.6f) * (0.90f + skill * 0.15f) * rainFactor * venueGrip
-        val nitroMult = if (nitroActive > 0f) 1.46f else 1.0f
+        val instr = snapshot.jockeyInstruction
+        val fokusTopMult = if (instr == JockeyInstruction.FOKUS) 1.085f else if (instr == JockeyInstruction.TAHAN) 0.98f else if (instr == JockeyInstruction.AMAN) 0.94f else 1.0f
+        val momentumMult = if (snapshot.momentumActiveTimer > 0f) 1.10f else 1.0f
+        val topSpeedMs = (stats.topSpeedKmh / 3.6f) * (0.94f + skill * 0.11f) * manualTopEnd * fokusTopMult * momentumMult * traitMult * (if (nitroActive > 0f) 1.19f * snapshot.nitroPowerMult else 1.0f)
+        val baseAccel = (4.25f + stats.accelRating * 2.85f + stats.gripBonus * 2.6f) * (0.90f + skill * 0.15f) * rainFactor * venueGrip * traitMult
+        val nitroMult = if (nitroActive > 0f) 1.46f * snapshot.nitroPowerMult else 1.0f
         val boostMult = if (boostTimer > 0f) 1.28f else 1.0f
         val launchMult = (1f + p.launchQualityBonus).coerceIn(0.88f, 1.30f)
 
@@ -2121,27 +2358,38 @@ class RaceEngine(
             baseAccel * holeShot * (1f + streak * 0.04f) * gearRatio * (0.47f + 0.55f * factor) * nitroMult * boostMult * launchMult
         }
 
-        val instr = snapshot.jockeyInstruction
-        val instrEarlyMult = if (instr == JockeyInstruction.GEBER_AWAL && p.distanceM < snapshot.distance.meters * 0.45f) 1.065f else if (instr == JockeyInstruction.SIMPAN_TENAGA && p.distanceM < snapshot.distance.meters * 0.45f) 0.94f else 1.0f
-        val instrLateMult = if (instr == JockeyInstruction.SIMPAN_TENAGA && p.distanceM >= snapshot.distance.meters * 0.45f) 1.075f else if (instr == JockeyInstruction.PEPET_LAWAN) 1.03f else 1.0f
+        // New 5 Tactics multipliers: FOKUS, GEBER, TAHAN, AMAN, MOMENTUM!
+        val instrAccelMult = when (instr) {
+            JockeyInstruction.FOKUS -> 0.99f
+            JockeyInstruction.GEBER -> if (snapshot.postDownshiftGeberTimer > 0f) 1.14f else if (rookie != null && Random.nextFloat() < 0.25f) 0.92f else 1.07f
+            JockeyInstruction.TAHAN -> 0.96f
+            JockeyInstruction.AMAN -> 0.93f
+            JockeyInstruction.MOMENTUM -> 1.0f
+            null -> 1.0f
+        }
         val instrHeatMult = when (instr) {
-            JockeyInstruction.MAIN_AMAN -> 0.72f
-            JockeyInstruction.SIMPAN_TENAGA -> 0.84f
-            JockeyInstruction.GEBER_AWAL -> 1.24f
+            JockeyInstruction.AMAN -> 0.66f
+            JockeyInstruction.FOKUS -> 1.24f
+            JockeyInstruction.GEBER -> if (snapshot.postDownshiftGeberTimer > 0f) 1.44f else 1.28f
+            JockeyInstruction.TAHAN -> 0.95f
             else -> 1.0f
         }
         val oilCoolMult = if (snapshot.playerHasOilCooler) 0.62f else 1.0f
         val nextAiTemp = (p.engineTempC + dt * 2.4f * instrHeatMult * oilCoolMult * (if (nitroActive > 0f) 1.35f else 1f)).coerceIn(72f, if (snapshot.playerHasAntiOverheat) 300f else 142f)
         val aiOverheatMult = when {
             snapshot.playerHasAntiOverheat -> 1.0f
-            nextAiTemp >= 122f -> 0.82f
-            nextAiTemp >= 112f -> 0.92f
+            nextAiTemp >= 122f -> 0.80f
+            nextAiTemp >= 112f -> 0.91f
             else -> 1.0f
         }
-        if (instr == JockeyInstruction.JANGAN_WHEELIE) {
-            wheelie = max(0f, wheelie - dt * 32f)
+        // Oil wear & fatigue human-like mistakes (no random teleport crashes!)
+        val oilMult = if (snapshot.oilPercent < 35) 0.90f else 1.0f
+        if (instr == JockeyInstruction.TAHAN) {
+            wheelie = max(0f, wheelie - dt * 36f)
+        } else if (snapshot.playerBike.isBigBike && (instr == JockeyInstruction.FOKUS || instr == JockeyInstruction.GEBER)) {
+            wheelie = min(38f, wheelie + dt * 7f)
         }
-        val newSpeed = (p.speedMs + accel * instrEarlyMult * instrLateMult * aiOverheatMult * dt).coerceIn(0f, topSpeedMs * aiOverheatMult)
+        val newSpeed = (p.speedMs + accel * instrAccelMult * momentumMult * oilMult * aiOverheatMult * dt).coerceIn(0f, topSpeedMs * aiOverheatMult)
         val newDist = p.distanceM + ((p.speedMs + newSpeed) * 0.5f) * dt
         return p.copy(
             distanceM = newDist,

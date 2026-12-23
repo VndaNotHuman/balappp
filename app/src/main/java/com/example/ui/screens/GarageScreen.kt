@@ -135,6 +135,7 @@ fun GarageScreen(
 
     var coinTapCount by remember { mutableIntStateOf(0) }
     var showCodeDialog by remember { mutableStateOf(false) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
     var codeInput by remember { mutableStateOf("") }
 
     LaunchedEffect(pagerState.currentPage) { onBikePageChanged(pagerState.currentPage) }
@@ -322,6 +323,16 @@ fun GarageScreen(
                             if (bike.isTournamentReward) {
                                 Surface(color = Color(0x44FFD54F), shape = RoundedCornerShape(6.dp)) {
                                     Text("LANGKA", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = CoinGold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                }
+                            }
+                            if (BikeCatalog.isSmuggledFamily(bike.id) || bike.isBlackMarketOnly) {
+                                Surface(color = Color(0x44EF4444), shape = RoundedCornerShape(6.dp)) {
+                                    Text("TANPA SURAT", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color(0xFFFF8AA0), modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                }
+                            }
+                            if (bike.isBigBike) {
+                                Surface(color = Color(0x44A855F7), shape = RoundedCornerShape(6.dp)) {
+                                    Text(bike.classTier.label, fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color(0xFFE9D5FF), modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
                                 }
                             }
                         }
@@ -548,6 +559,14 @@ fun GarageScreen(
                             ) {
                                 Text("BASECAMP TONGKRONGAN (${uiState.progress.basecamp.tier.label})", color = CoinGold, fontWeight = FontWeight.Black, fontSize = 11.sp)
                             }
+                            Spacer(Modifier.height(4.dp))
+                            OutlinedButton(
+                                onClick = { showLicenseDialog = true },
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("garage_license_button"),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("LISENSI BALAP MOGE (Lv.${uiState.progress.unlockedLicenseLevel}/5)", color = NitroCyan, fontWeight = FontWeight.Black, fontSize = 10.5.sp)
+                            }
                         }
                     }
                 }
@@ -575,6 +594,25 @@ fun GarageScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { showCodeDialog = false }) { Text("Batal") }
+                },
+            )
+        }
+
+        if (showLicenseDialog) {
+            AlertDialog(
+                onDismissRequest = { showLicenseDialog = false },
+                containerColor = NightSurface,
+                title = { Text("Lisensi Balap Motor Gede", color = CoinGold, fontWeight = FontWeight.Black) },
+                text = {
+                    LicensePanel(
+                        unlockedLevel = uiState.progress.unlockedLicenseLevel,
+                        reputation = uiState.progress.rivalWorkshop.playerReputation,
+                        tournamentWins = uiState.progress.tournamentWins,
+                        raceWins = uiState.progress.wins,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { showLicenseDialog = false }) { Text("TUTUP", color = NitroCyan) }
                 },
             )
         }

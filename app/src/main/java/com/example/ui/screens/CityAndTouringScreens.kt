@@ -47,6 +47,7 @@ fun CityRoamScreen(
     onQuickBuyOil: () -> Unit,
     onOpenNightMarket: () -> Unit = {},
     onOpenRareTips: () -> Unit = {},
+    onOpenBlackMarket: () -> Unit = {},
     onChallengeSpecialNpc: (DirectChallengeCatalog.SpecialNpc) -> Unit = {},
 ) {
     BackHandler { onBack() }
@@ -285,11 +286,17 @@ fun CityRoamScreen(
                 }
             }
 
-            // Top-right quick access for Pasar Malam & Peta Part Langka
+            // Top-right quick access for Pasar Malam, Pasar Gelap & Peta Part Langka
             Row(
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Button(
+                    onClick = onOpenBlackMarket,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFA855F7), contentColor = Color.White),
+                    modifier = Modifier.height(48.dp).testTag("roam_black_market_btn"),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                ) { Text("Pasar Gelap", fontSize = 10.sp, fontWeight = FontWeight.Black) }
                 Button(
                     onClick = onOpenRareTips,
                     colors = ButtonDefaults.buttonColors(containerColor = SodiumAmber, contentColor = NightBg),

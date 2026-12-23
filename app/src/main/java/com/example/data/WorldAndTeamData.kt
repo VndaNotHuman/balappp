@@ -13,6 +13,7 @@ enum class CityPoiType(val label: String) {
     MINIMARKET("Minimarket"),
     BASECAMP("Basecamp"),
     START_STRIP("Trek Malam"),
+    PASAR_GELAP("Pasar Gelap"),
 }
 
 data class CityPoiDef(
@@ -46,6 +47,7 @@ object CityMapCatalog {
         CityPoiDef("poi_dealer", "Dealer", CityPoiType.DEALER, 815f, 190f, 0xFF22C55E, "Beli motor baru & bekas"),
         CityPoiDef("poi_minimarket", "Minimarket", CityPoiType.MINIMARKET, 260f, 470f, 0xFFEC4899, "Beli bensin, oli & jajan joki"),
         CityPoiDef("poi_strip", "Trek Malam", CityPoiType.START_STRIP, 745f, 470f, 0xFFEF4444, "Kumpul balap liar / drag"),
+        CityPoiDef("poi_black_market", "Pasar Gelap", CityPoiType.PASAR_GELAP, 130f, 320f, 0xFFA855F7, "30 barang gelap & 5 motor selundupan (Buka tiap malam!)"),
     )
 
     fun npcsForCity(cityId: String): List<CityNpcRider> = when (cityId) {

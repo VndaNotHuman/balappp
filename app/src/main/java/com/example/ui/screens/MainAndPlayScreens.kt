@@ -712,24 +712,32 @@ fun PlayHubScreen(
                         }
 
                         item {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 JockeyControlMode.entries.forEach { m ->
                                     val sel = state.progress.jockeyControlMode == m
-                                    val locked = m == JockeyControlMode.PERMANENT && permJockey == null
+                                    val locked = (m == JockeyControlMode.PERMANENT && permJockey == null) ||
+                                        (m == JockeyControlMode.SECOND && state.progress.jockeyTransfer.secondJockey == null) ||
+                                        (m == JockeyControlMode.ROOKIE && !state.progress.rookie.isGraduated)
                                     Surface(
                                         onClick = { onSetJockeyMode(m) },
                                         shape = RoundedCornerShape(8.dp),
                                         color = if (sel) TachGreen.copy(alpha = 0.22f) else NightSurfaceElevated,
                                         border = BorderStroke(1.dp, if (sel) TachGreen else Color(0xFF334155)),
-                                        modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
-                                            m.label.replace("Joki ", ""),
+                                            when (m) {
+                                                JockeyControlMode.SECOND -> "Joki 2"
+                                                JockeyControlMode.ROOKIE -> state.progress.rookie.name
+                                                else -> m.label.replace("Joki ", "")
+                                            },
                                             color = if (locked) TextMuted else if (sel) TachGreen else TextPrimary,
-                                            fontSize = 10.sp,
+                                            fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
                                         )
                                     }
                                 }
@@ -796,6 +804,40 @@ fun PlayHubScreen(
                                                     }
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                            JockeyControlMode.SECOND -> {
+                                item {
+                                    val sj = state.progress.jockeyTransfer.secondJockey
+                                    Surface(shape = RoundedCornerShape(10.dp), color = NightSurfaceElevated, border = BorderStroke(1.dp, NitroCyan), modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            if (sj != null) {
+                                                Text("${sj.name} • ${sj.trait.label}", color = NitroCyan, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                                                Text("Skill ${(sj.effectiveSkill * 100).toInt()}% • Max ${sj.maxCcAllowed}cc • ${sj.statusLabel}", color = TextPrimary, fontSize = 10.sp)
+                                                Text("Kontrak sisa ${sj.contractRacesLeft} balap • Gaji ${formatCoins(sj.salaryPerCycle)}/3 balap", color = SodiumAmber, fontSize = 9.5.sp)
+                                            } else {
+                                                Text("Belum ada Joki Kedua. Rekrut lewat bursa transfer di menu TIM & MISI.", color = TextMuted, fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            JockeyControlMode.ROOKIE -> {
+                                item {
+                                    val rk = state.progress.rookie
+                                    val bl = state.progress.balancing
+                                    Surface(shape = RoundedCornerShape(10.dp), color = NightSurfaceElevated, border = BorderStroke(1.dp, SodiumAmber), modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text("${rk.name} (Joki Cadangan)", color = SodiumAmber, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                                            Text(
+                                                if (rk.isGraduated) "Siap turun (nolak 600cc+, Superbike 1000 & FU Selundupan)."
+                                                else "Belum lulus debut — latih dulu di Basecamp!",
+                                                color = TextPrimary,
+                                                fontSize = 10.sp,
+                                            )
+                                            Text("Rekor ${bl.rakaWins}-${bl.rakaLosses} • Capek ${bl.rakaFatigue}%", color = TextMuted, fontSize = 9.5.sp)
                                         }
                                     }
                                 }
@@ -1177,6 +1219,12 @@ private fun DealerNewBikeRow(
                     if (bike.isTournamentReward) {
                         BadgeChip("HADIAH TURNAMEN", CoinGold)
                     }
+                    if (bike.isBlackMarketOnly) {
+                        BadgeChip("PASAR GELAP", Color(0xFFA855F7))
+                    } else if (bike.requiredLicenseTier > 0) {
+                        val unlocked = state.progress.unlockedLicenseLevel >= bike.requiredLicenseTier
+                        BadgeChip("LISENSI Lv.${bike.requiredLicenseTier}", if (unlocked) TachGreen else RedlineCrimson)
+                    }
                 }
                 Text(
                     text = "Top ${bike.baseTopSpeedKmh.toInt()} km/j • ${bike.tagline}",
@@ -1192,21 +1240,23 @@ private fun DealerNewBikeRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.width(114.dp),
             ) {
+                val licLocked = !bike.isBlackMarketOnly && state.progress.unlockedLicenseLevel < bike.requiredLicenseTier
                 Text(
                     text = when {
                         owned -> "DIMILIKI"
+                        bike.isBlackMarketOnly -> "PASAR GELAP"
                         bike.isTournamentReward -> "TURNAMEN"
                         bike.price == 0 -> "GRATIS"
                         else -> "${formatCoins(bike.price)} Koin"
                     },
-                    color = if (owned) TachGreen else CoinGold,
-                    fontSize = 12.sp,
+                    color = if (owned) TachGreen else if (bike.isBlackMarketOnly) Color(0xFFD8B4FE) else CoinGold,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
                 )
                 Button(
                     onClick = onBuy,
-                    enabled = owned || (!bike.isTournamentReward && canAfford),
+                    enabled = owned || (!bike.isTournamentReward && !bike.isBlackMarketOnly && !licLocked && canAfford),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (owned) Color(0xFF1E293B) else TachGreen,
                         contentColor = if (owned) TachGreen else NightBg,
@@ -1216,6 +1266,8 @@ private fun DealerNewBikeRow(
                     Text(
                         text = when {
                             owned -> "PAKAI"
+                            bike.isBlackMarketOnly -> "GELAP"
+                            licLocked -> "LISENSI"
                             bike.isTournamentReward -> "TERKUNCI"
                             else -> "BELI"
                         },

@@ -11,10 +11,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.CityPoiType
 import com.example.game.RacePhase
 import com.example.ui.AppScreen
 import com.example.ui.GameViewModel
 import com.example.ui.screens.BasecampScreen
+import com.example.ui.screens.BlackMarketScreen
 import com.example.ui.screens.CareerScreen
 import com.example.ui.screens.CityRoamScreen
 import com.example.ui.screens.DealerScreen
@@ -151,6 +153,9 @@ class MainActivity : ComponentActivity() {
                         onOpenPartsMarket = viewModel::openPartsMarket,
                         onOpenRestoration = viewModel::openRestoration,
                         onOpenSponsorContracts = viewModel::openSponsorContracts,
+                        onUpgradeBigBikePart = viewModel::upgradeBigBikePart,
+                        onToggleBlackMarketItem = viewModel::toggleEquipBlackMarketItem,
+                        onOpenBlackMarket = viewModel::openBlackMarket,
                         onStartRace = { viewModel.startNewRace(forBikeId = uiState.browsingBike.id) },
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
@@ -197,6 +202,10 @@ class MainActivity : ComponentActivity() {
                         onInvestJockeyBusiness = { viewModel.investInJockeyBusiness(500) },
                         onToggleRookieAtBiz = viewModel::toggleRookieAtJockeyBusiness,
                         onStartJockeyDuel = viewModel::startJockeyDuelRace,
+                        onRecruitSecondJockey = viewModel::recruitSecondJockey,
+                        onRenewSecondJockey = viewModel::renewSecondJockey,
+                        onReleaseSecondJockey = viewModel::releaseSecondJockey,
+                        onRespondTransferOffer = viewModel::respondTransferOffer,
                         onClearNotice = viewModel::clearNotice,
                     )
 
@@ -211,11 +220,12 @@ class MainActivity : ComponentActivity() {
                         onBack = viewModel::openPlayHub,
                         onOpenPoi = { poi ->
                             when (poi) {
-                                com.example.data.CityPoiType.BENGKEL -> viewModel.openWorkshop(uiState.browsingBikeIndex)
-                                com.example.data.CityPoiType.DEALER -> viewModel.openDealer()
-                                com.example.data.CityPoiType.BASECAMP -> viewModel.openBasecamp()
-                                com.example.data.CityPoiType.START_STRIP -> viewModel.openPlayHub()
-                                com.example.data.CityPoiType.MINIMARKET -> viewModel.performOilAndService(uiState.selectedBike.id)
+                                CityPoiType.BENGKEL -> viewModel.openWorkshop(uiState.browsingBikeIndex)
+                                CityPoiType.DEALER -> viewModel.openDealer()
+                                CityPoiType.BASECAMP -> viewModel.openBasecamp()
+                                CityPoiType.START_STRIP -> viewModel.openPlayHub()
+                                CityPoiType.MINIMARKET -> viewModel.performOilAndService(uiState.selectedBike.id)
+                                CityPoiType.PASAR_GELAP -> viewModel.openBlackMarket()
                             }
                         },
                         onChallengeNpc = viewModel::startCityNpcDuel,
@@ -223,7 +233,19 @@ class MainActivity : ComponentActivity() {
                         onQuickBuyOil = { viewModel.performOilAndService(uiState.selectedBike.id) },
                         onOpenNightMarket = viewModel::openNightMarket,
                         onOpenRareTips = viewModel::openRareTips,
+                        onOpenBlackMarket = viewModel::openBlackMarket,
                         onChallengeSpecialNpc = viewModel::challengeSpecialNpc,
+                    )
+
+                    AppScreen.BLACK_MARKET -> BlackMarketScreen(
+                        state = uiState,
+                        onBack = viewModel::openCityRoam,
+                        onBuyItem = viewModel::buyBlackMarketItem,
+                        onSellItem = viewModel::sellBlackMarketItem,
+                        onBuySmuggledBike = viewModel::buySmuggledBike,
+                        onResolveRaid = viewModel::resolveBlackMarketRaid,
+                        onRedeemImpound = viewModel::redeemImpoundedBike,
+                        onDismissNotice = viewModel::clearNotice,
                     )
 
                     AppScreen.OWNED_WORKSHOP -> OwnedWorkshopScreen(
@@ -242,6 +264,9 @@ class MainActivity : ComponentActivity() {
                         onOpenMechanicDuel = viewModel::openMechanicDuelSetup,
                         onOpenRareTips = viewModel::openRareTips,
                         onOpenNightMarket = viewModel::openNightMarket,
+                        onSubmitCustomOrder = viewModel::submitCustomOrder,
+                        onRejectCustomOrder = viewModel::rejectCustomOrder,
+                        onToggleCustomOrderHelper = viewModel::toggleHelperOnCustomOrder,
                     )
 
                     AppScreen.LEAGUE -> LeagueSeasonScreen(
@@ -376,6 +401,7 @@ class MainActivity : ComponentActivity() {
                         onWheelieHeldChanged = viewModel::setWheelieHeld,
                         onTapPoliceEscape = viewModel::tapPoliceEscape,
                         onShiftGear = viewModel::shiftGear,
+                        onShiftDown = viewModel::shiftDown,
                         onActivateNitro = viewModel::activateNitro,
                         onTriggerPoliceChase = viewModel::triggerPoliceChaseIfPending,
                         onSwitchPoliceLane = viewModel::switchPoliceLane,
@@ -386,6 +412,8 @@ class MainActivity : ComponentActivity() {
                         onRestartReplay = viewModel::restartReplay,
                         onScrubReplay = viewModel::scrubReplay,
                         onGiveJockeyInstruction = viewModel::giveJockeyInstruction,
+                        onInstructJockeyDownshift = viewModel::instructJockeyDownshift,
+                        onToggleManualShift = viewModel::toggleManualShiftMode,
                         onSelectDriverMode = viewModel::setRaceDriverMode,
                         onRaceAgain = viewModel::raceAgainFromCurrentSnapshot,
                         onBackToGarage = {

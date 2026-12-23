@@ -118,6 +118,12 @@ data class SavedProgress(
     val directRecords: Map<String, DirectChallengeRecord> = emptyMap(),
     val jockeyRaceStreak: Int = 0,
     val jockeyUnusedStreak: Int = 0,
+    // ── Sixth Big Update: 8 new features (backward-compatible defaults) ──
+    val blackMarket: BlackMarketState = BlackMarketState(),
+    val bigBikePartsByBike: Map<String, Map<String, Int>> = emptyMap(),
+    val jockeyTransfer: JockeyTransferState = JockeyTransferState(),
+    val customOrders: List<CustomWorkshopOrder> = emptyList(),
+    val balancing: BalancingState = BalancingState(),
     val wins: Int = 0,
     val losses: Int = 0,
     val muted: Boolean = false,
@@ -166,10 +172,25 @@ data class SavedProgress(
         livingJockey.assignedPlayerBikeId == bikeId || bikeId in livingJockey.ownedBikeIds || rookie.loanedBikeId == bikeId
 
     fun hasAntiOverheat(bikeId: String): Boolean =
-        "rare_anti_overheat" in (equippedRarePartsByBike[bikeId].orEmpty()) && "rare_anti_overheat" in unlockedRarePartIds
+        ("rare_anti_overheat" in (equippedRarePartsByBike[bikeId].orEmpty()) && "rare_anti_overheat" in unlockedRarePartIds) ||
+            ((bigBikePartsByBike[bikeId]?.get(BigBikePartType.MOGE_ANTI_OVERHEAT.key) ?: 0) > 0)
 
     fun hasOilCooler(bikeId: String): Boolean =
-        "rare_oil_cooler" in (equippedRarePartsByBike[bikeId].orEmpty()) && "rare_oil_cooler" in unlockedRarePartIds
+        ("rare_oil_cooler" in (equippedRarePartsByBike[bikeId].orEmpty()) && "rare_oil_cooler" in unlockedRarePartIds) ||
+            ((bigBikePartsByBike[bikeId]?.get(BigBikePartType.MOGE_OIL_COOLER.key) ?: 0) > 0) ||
+            ("bm_oilcool" in blackMarket.equippedItemsByBike[bikeId].orEmpty())
+
+    fun equippedBlackMarketOf(bikeId: String): List<BlackMarketItemDef> =
+        blackMarket.equippedOn(bikeId)
+
+    fun bigBikePartsOf(bikeId: String): Map<String, Int> =
+        bigBikePartsByBike[bikeId].orEmpty()
+
+    val unlockedLicenseLevel: Int
+        get() = LicenseCatalog.unlockedLevel(rivalWorkshop.playerReputation, tournamentWins, wins)
+
+    fun hasBannedDarkPartOn(bikeId: String): Boolean =
+        blackMarket.hasBannedItemOn(bikeId)
 
     fun swappedEngineIdOf(bikeId: String): String? =
         swappedEngineByBike[bikeId]?.takeIf { it.isNotBlank() && it != bikeId }
@@ -853,6 +874,138 @@ class GameStorage(context: Context) {
                 nightMarket = nmState,
                 rookie = rookieState,
                 jockeyBusiness = jBizState,
+                blackMarket = json.optJSONObject("blackMarket")?.let { o ->
+                    val prices = mutableMapOf<String, Float>()
+                    o.optJSONObject("prices")?.let { po -> po.keys().forEach { k -> prices[k] = po.optDouble(k, 1.0).toFloat() } }
+                    val stock = mutableMapOf<String, Int>()
+                    o.optJSONObject("stock")?.let { so -> so.keys().forEach { k -> stock[k] = so.optInt(k, 1) } }
+                    val ownedBm = mutableSetOf<String>()
+                    o.optJSONArray("owned")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { ownedBm.add(it) } }
+                    val eqMap = mutableMapOf<String, Set<String>>()
+                    o.optJSONObject("eq")?.let { eo ->
+                        eo.keys().forEach { bk ->
+                            val s = mutableSetOf<String>()
+                            eo.optJSONArray(bk)?.let { arr -> for (i in 0 until arr.length()) s.add(arr.optString(i)) }
+                            eqMap[bk] = s
+                        }
+                    }
+                    val boosters = mutableMapOf<String, Int>()
+                    o.optJSONObject("boosters")?.let { bo -> bo.keys().forEach { k -> boosters[k] = bo.optInt(k, 0) } }
+                    val imp = mutableSetOf<String>()
+                    o.optJSONArray("impound")?.let { arr -> for (i in 0 until arr.length()) imp.add(arr.optString(i)) }
+                    BlackMarketState(
+                        dayKey = o.optInt("day", 0),
+                        priceMultipliers = prices,
+                        stockByItem = stock,
+                        ownedItemIds = ownedBm,
+                        equippedItemsByBike = eqMap,
+                        oneRaceBoosterIds = boosters,
+                        superbikeAvailableToday = o.optBoolean("sbAvail", false),
+                        superbikeBoughtByRival = o.optBoolean("sbRival", false),
+                        rivalPurchasedNote = o.optString("rivalNote", ""),
+                        impoundedBikeIds = imp,
+                        lastNotice = o.optString("notice", ""),
+                    )
+                }?.refreshIfNeeded(DailyMissionCatalog.currentDayKey()) ?: BlackMarketState().refreshIfNeeded(DailyMissionCatalog.currentDayKey()),
+                bigBikePartsByBike = buildMap {
+                    json.optJSONObject("bigBikeParts")?.let { o ->
+                        o.keys().forEach { bk ->
+                            val pm = mutableMapOf<String, Int>()
+                            o.optJSONObject(bk)?.let { po -> po.keys().forEach { pk -> pm[pk] = po.optInt(pk, 0) } }
+                            put(bk, pm)
+                        }
+                    }
+                },
+                jockeyTransfer = json.optJSONObject("jockeyTransfer")?.let { o ->
+                    val sec = o.optJSONObject("second")?.let { so ->
+                        ContractedJockey(
+                            id = so.optString("id"),
+                            name = so.optString("name"),
+                            skillRating = so.optDouble("skill", 0.6).toFloat(),
+                            salaryPerCycle = so.optInt("sal", 250),
+                            contractRacesLeft = so.optInt("left", 10),
+                            trait = JockeyTrait.entries.firstOrNull { it.key == so.optString("trait") } ?: JockeyTrait.BEBEK_ONLY,
+                            maxCcAllowed = so.optInt("maxCc", 1000),
+                            wins = so.optInt("w", 0),
+                            losses = so.optInt("l", 0),
+                            morale = so.optInt("mor", 75),
+                            fatigue = so.optInt("fat", 0),
+                            injuredRacesLeft = so.optInt("inj", 0),
+                            unusedRaces = so.optInt("unused", 0),
+                            lateSalaryCount = so.optInt("late", 0),
+                            duoBond = so.optInt("bond", 20),
+                            helmetHex = so.optLong("hHex", 0xFF38BDF8),
+                            shirtHex = so.optLong("sHex", 0xFF0284C7),
+                        )
+                    }
+                    val rel = mutableSetOf<String>()
+                    o.optJSONArray("released")?.let { arr -> for (i in 0 until arr.length()) rel.add(arr.optString(i)) }
+                    val rvs = mutableMapOf<String, Int>()
+                    o.optJSONObject("rvs")?.let { ro -> ro.keys().forEach { k -> rvs[k] = ro.optInt(k, 0) } }
+                    val offer = o.optJSONObject("offer")?.let { oo ->
+                        IncomingTransferOffer(oo.optString("tid"), oo.optString("name"), oo.optString("team"), oo.optInt("coins", 2000), oo.optInt("raise", 150))
+                    }
+                    JockeyTransferState(
+                        secondJockey = sec,
+                        releasedOrSoldIds = rel,
+                        racesVsCandidate = rvs,
+                        pendingOffer = offer,
+                        permJealousy = o.optInt("jeal", 0),
+                        duoChemistry = o.optInt("duo", 15),
+                        permUsesRecent = o.optInt("pUse", 0),
+                        secondUsesRecent = o.optInt("sUse", 0),
+                        lastMessage = o.optString("msg", ""),
+                    )
+                } ?: JockeyTransferState(),
+                customOrders = buildList {
+                    json.optJSONArray("customOrders")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            arr.optJSONObject(i)?.let { co ->
+                                add(
+                                    CustomWorkshopOrder(
+                                        id = co.optString("id"),
+                                        customerName = co.optString("cust", "Pelanggan"),
+                                        bikeId = co.optString("bike", "beat_karbu"),
+                                        goal = CustomOrderGoal.entries.firstOrNull { it.key == co.optString("goal") } ?: CustomOrderGoal.SNAPPY_ECONOMY,
+                                        difficulty = CustomOrderDifficulty.entries.firstOrNull { it.name == co.optString("diff") } ?: CustomOrderDifficulty.BIASA,
+                                        budgetCoins = co.optInt("budget", 1200),
+                                        racesLeft = co.optInt("left", 2),
+                                        isDisguisedRival = co.optBoolean("rival", false),
+                                        isRegularCustomer = co.optBoolean("reg", false),
+                                        helperAssigned = co.optString("helper", "").takeIf { it.isNotBlank() },
+                                        lastFeedback = co.optString("fb", ""),
+                                    )
+                                )
+                            }
+                        }
+                    }
+                },
+                balancing = json.optJSONObject("balancing")?.let { o ->
+                    val rMem = mutableMapOf<String, RivalMemoryEntry>()
+                    o.optJSONObject("rmem")?.let { mo ->
+                        mo.keys().forEach { k ->
+                            mo.optJSONObject(k)?.let { e ->
+                                rMem[k] = RivalMemoryEntry(e.optInt("w", 0), e.optInt("l", 0), e.optString("cnt", "balanced"), e.optInt("gr", 0), e.optString("fx", ""))
+                            }
+                        }
+                    }
+                    BalancingState(
+                        driverWinStreak = o.optInt("ws", 0),
+                        driverLoseStreak = o.optInt("ls", 0),
+                        rivalMemory = rMem,
+                        newcomerPendingName = o.optString("newName", "").takeIf { it.isNotBlank() },
+                        newcomerPendingBikeId = o.optString("newBike", "").takeIf { it.isNotBlank() },
+                        rejectedOrdersStreak = o.optInt("rejOrd", 0),
+                        rakaMechanicSkill = o.optInt("rMech", 1),
+                        rakaWins = o.optInt("rWin", 0),
+                        rakaLosses = o.optInt("rLoss", 0),
+                        rakaFatigue = o.optInt("rFat", 0),
+                        rakaInjuredRacesLeft = o.optInt("rInj", 0),
+                        rakaLastMode = o.optString("rMode", "-"),
+                        rakaUnusedStreak = o.optInt("rUn", 0),
+                        manualShiftMode = o.optBoolean("manShift", false),
+                    )
+                } ?: BalancingState(),
                 mechanicDuel = mdState,
                 jockeyDuel = jdState,
                 directRecords = directRecMap,
@@ -1235,6 +1388,74 @@ class GameStorage(context: Context) {
         })
         json.put("jockeyRaceStreak", progress.jockeyRaceStreak)
         json.put("jockeyUnusedStreak", progress.jockeyUnusedStreak)
+
+        // Save 6th big update fields
+        json.put("blackMarket", JSONObject().apply {
+            val bm = progress.blackMarket
+            put("day", bm.dayKey); put("sbAvail", bm.superbikeAvailableToday)
+            put("sbRival", bm.superbikeBoughtByRival); put("rivalNote", bm.rivalPurchasedNote); put("notice", bm.lastNotice)
+            put("prices", JSONObject().apply { bm.priceMultipliers.forEach { (k, v) -> put(k, v.toDouble()) } })
+            put("stock", JSONObject().apply { bm.stockByItem.forEach { (k, v) -> put(k, v) } })
+            put("owned", JSONArray().apply { bm.ownedItemIds.forEach { put(it) } })
+            put("eq", JSONObject().apply {
+                bm.equippedItemsByBike.forEach { (bk, s) -> put(bk, JSONArray().apply { s.forEach { put(it) } }) }
+            })
+            put("boosters", JSONObject().apply { bm.oneRaceBoosterIds.forEach { (k, v) -> put(k, v) } })
+            put("impound", JSONArray().apply { bm.impoundedBikeIds.forEach { put(it) } })
+        })
+        json.put("bigBikeParts", JSONObject().apply {
+            progress.bigBikePartsByBike.forEach { (bk, pm) ->
+                put(bk, JSONObject().apply { pm.forEach { (pk, lvl) -> put(pk, lvl) } })
+            }
+        })
+        json.put("jockeyTransfer", JSONObject().apply {
+            val jt = progress.jockeyTransfer
+            jt.secondJockey?.let { sj ->
+                put("second", JSONObject().apply {
+                    put("id", sj.id); put("name", sj.name); put("skill", sj.skillRating.toDouble())
+                    put("sal", sj.salaryPerCycle); put("left", sj.contractRacesLeft); put("trait", sj.trait.key)
+                    put("maxCc", sj.maxCcAllowed); put("w", sj.wins); put("l", sj.losses)
+                    put("mor", sj.morale); put("fat", sj.fatigue); put("inj", sj.injuredRacesLeft)
+                    put("unused", sj.unusedRaces); put("late", sj.lateSalaryCount); put("bond", sj.duoBond)
+                    put("hHex", sj.helmetHex); put("sHex", sj.shirtHex)
+                })
+            }
+            put("released", JSONArray().apply { jt.releasedOrSoldIds.forEach { put(it) } })
+            put("rvs", JSONObject().apply { jt.racesVsCandidate.forEach { (k, v) -> put(k, v) } })
+            jt.pendingOffer?.let { oo ->
+                put("offer", JSONObject().apply {
+                    put("tid", oo.targetJockeyId); put("name", oo.targetName); put("team", oo.buyerTeam)
+                    put("coins", oo.offerCoins); put("raise", oo.keepSalaryRaise)
+                })
+            }
+            put("jeal", jt.permJealousy); put("duo", jt.duoChemistry)
+            put("pUse", jt.permUsesRecent); put("sUse", jt.secondUsesRecent); put("msg", jt.lastMessage)
+        })
+        json.put("customOrders", JSONArray().apply {
+            progress.customOrders.forEach { co ->
+                put(JSONObject().apply {
+                    put("id", co.id); put("cust", co.customerName); put("bike", co.bikeId)
+                    put("goal", co.goal.key); put("diff", co.difficulty.name); put("budget", co.budgetCoins)
+                    put("left", co.racesLeft); put("rival", co.isDisguisedRival); put("reg", co.isRegularCustomer)
+                    if (co.helperAssigned != null) put("helper", co.helperAssigned); put("fb", co.lastFeedback)
+                })
+            }
+        })
+        json.put("balancing", JSONObject().apply {
+            val bl = progress.balancing
+            put("ws", bl.driverWinStreak); put("ls", bl.driverLoseStreak)
+            put("rmem", JSONObject().apply {
+                bl.rivalMemory.forEach { (k, v) ->
+                    put(k, JSONObject().apply { put("w", v.winsVsPlayer); put("l", v.lossesVsPlayer); put("cnt", v.preferredCounter); put("gr", v.grudgeLevel); put("fx", v.flexNote) })
+                }
+            })
+            if (bl.newcomerPendingName != null) put("newName", bl.newcomerPendingName)
+            if (bl.newcomerPendingBikeId != null) put("newBike", bl.newcomerPendingBikeId)
+            put("rejOrd", bl.rejectedOrdersStreak); put("rMech", bl.rakaMechanicSkill)
+            put("rWin", bl.rakaWins); put("rLoss", bl.rakaLosses); put("rFat", bl.rakaFatigue)
+            put("rInj", bl.rakaInjuredRacesLeft); put("rMode", bl.rakaLastMode); put("rUn", bl.rakaUnusedStreak)
+            put("manShift", bl.manualShiftMode)
+        })
 
         prefs.edit().putString(KEY_SAVE, json.toString()).apply()
     }

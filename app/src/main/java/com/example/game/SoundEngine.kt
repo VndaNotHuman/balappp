@@ -107,16 +107,20 @@ class SoundEngine {
                     val manualBike = targetIsManual
                     val twoStroke = targetIsTwoStroke
                     val sleepBike = targetIsSleepEngine
-                    val cc = targetEngineCc.coerceIn(100, 380).toDouble()
+                    val cc = targetEngineCc.coerceIn(100, 1050).toDouble()
                     val exhaustLvl = targetExhaustLevel.coerceIn(1, 5)
                     val exhaustBass = targetExhaustBassFactor.coerceIn(0.65f, 1.5f).toDouble()
                     val exhaustRasp = targetExhaustRaspFactor.coerceIn(0.65f, 1.5f).toDouble()
 
-                    // Big CC drops pitch deeper and adds bass + roughness + loudness!
-                    val ccNorm = ((cc - 110.0) / 210.0).coerceIn(0.0, 1.0)
-                    val bassScale = (1.0 - ccNorm * 0.34) * (1.0 - (exhaustBass - 1.0) * 0.14)
-                    val roughness = (0.12 + ccNorm * 0.42 + (if (sleepBike) 0.32 else 0.0) + (exhaustLvl - 1) * 0.06) * exhaustRasp
-                    val loudnessBoost = 0.86 + ccNorm * 0.32 + (exhaustLvl - 1) * 0.065 + (if (sleepBike) 0.18 else 0.0) + (exhaustBass - 1.0) * 0.06
+                    // Distinct engine sound classes: small (<250), 250 twin, 400, 600 supersport, 650 naked, 750-900, 1000 superbike!
+                    val isSuperbike = cc >= 950.0
+                    val isSupersport600 = cc in 550.0..625.0
+                    val isBigNaked = cc in 626.0..949.0
+                    val isTwin250 = cc in 240.0..349.0
+                    val ccNorm = ((cc - 110.0) / 890.0).coerceIn(0.0, 1.0)
+                    val bassScale = (1.0 - ccNorm * 0.28) * (1.0 - (exhaustBass - 1.0) * 0.14)
+                    val roughness = (0.14 + ccNorm * 0.44 + (if (sleepBike) 0.30 else 0.0) + (if (isSuperbike) 0.22 else 0.0) + (exhaustLvl - 1) * 0.06) * exhaustRasp
+                    val loudnessBoost = 0.86 + ccNorm * 0.40 + (exhaustLvl - 1) * 0.065 + (if (sleepBike) 0.18 else 0.0) + (if (isSuperbike) 0.22 else 0.0)
 
                     for (i in 0 until chunkSize) {
                         smoothedRpm += (goalRpm - smoothedRpm) * 0.0028
@@ -127,9 +131,13 @@ class SoundEngine {
                             continue
                         }
 
-                        // Firing frequency mapped authentically by engine type + CC!
+                        // Firing frequency mapped authentically by engine type + CC class!
                         val baseHz = when {
-                            twoStroke -> (72.0 + smoothedRpm * 235.0) * (0.94 - ccNorm * 0.14) + (if (nitroOn) 30.0 else 0.0)
+                            twoStroke -> (74.0 + smoothedRpm * 242.0) * (0.94 - ccNorm * 0.10) + (if (nitroOn) 30.0 else 0.0)
+                            isSuperbike -> (64.0 + smoothedRpm * 310.0) + (if (nitroOn) 34.0 else 0.0)
+                            isBigNaked -> (52.0 + smoothedRpm * 225.0) + (if (nitroOn) 28.0 else 0.0)
+                            isSupersport600 -> (68.0 + smoothedRpm * 340.0) + (if (nitroOn) 32.0 else 0.0)
+                            isTwin250 -> (48.0 + smoothedRpm * 218.0) + (if (nitroOn) 26.0 else 0.0)
                             sleepBike -> (34.0 + smoothedRpm * 162.0) * bassScale + (if (nitroOn) 26.0 else 0.0)
                             manualBike -> (42.0 + smoothedRpm * 176.0) * bassScale + (if (nitroOn) 24.0 else 0.0)
                             else -> (39.0 + smoothedRpm * 138.0) * bassScale + (if (nitroOn) 20.0 else 0.0)

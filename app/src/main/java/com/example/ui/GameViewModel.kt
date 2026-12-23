@@ -84,6 +84,7 @@ enum class AppScreen {
     NIGHT_MARKET,
     RARE_TIPS,
     MECHANIC_DUEL_SETUP,
+    BLACK_MARKET,
 }
 
 data class MainUiState(
@@ -133,6 +134,15 @@ data class MainUiState(
         val jWeight = when (progress.jockeyControlMode) {
             JockeyControlMode.RENTAL -> RentalJockeyCatalog.byId(progress.selectedRentalJockeyId).weightKg
             JockeyControlMode.PERMANENT -> progress.permanentJockey?.weightKg
+            JockeyControlMode.SECOND -> progress.jockeyTransfer.secondJockey?.let { sj ->
+                when (sj.trait) {
+                    com.example.data.JockeyTrait.BEBEK_ONLY -> 56
+                    com.example.data.JockeyTrait.MOGE_PRO -> 64
+                    com.example.data.JockeyTrait.LAUNCH_BEAST -> 58
+                    else -> 60
+                }
+            }
+            JockeyControlMode.ROOKIE -> 56
             JockeyControlMode.SELF -> null
         }
         val frameMod = progress.frameModOf(bike.id)
@@ -301,6 +311,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             isSpectatorDuel = isSpectatorDuel,
             jockeyCanRun = refusal == null,
             jockeyRefusalReason = refusal,
+            secondJockey = state.progress.jockeyTransfer.secondJockey,
+            rookieDriver = state.progress.rookie.takeIf { it.isGraduated },
+            blackMarketItems = state.progress.equippedBlackMarketOf(bike.id),
+            bigBikePartLevels = state.progress.bigBikePartsOf(bike.id),
+            manualShiftMode = state.progress.balancing.manualShiftMode,
+            driverWinStreak = state.progress.balancing.driverWinStreak,
+            driverLoseStreak = state.progress.balancing.driverLoseStreak,
+            jockeyAutoSuggestRaka = refusal != null && state.progress.rookie.isGraduated && state.progress.balancing.rakaReady,
         )
     }
 
@@ -463,6 +481,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } else if (bike.isTournamentReward) {
             soundEngine.playFalseStart()
             _uiState.update { it.copy(noticeMessage = "Menangkan Turnamen 16 Peserta untuk membuka motor ini!") }
+        } else if (bike.isBlackMarketOnly) {
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Motor tanpa surat! Cuma dijual di Pasar Gelap (buka tiap malam).") }
+        } else if (bike.requiredLicenseTier > state.progress.unlockedLicenseLevel) {
+            val req = LicenseCatalog.byLevel(bike.requiredLicenseTier)
+            soundEngine.playFalseStart()
+            _uiState.update { it.copy(noticeMessage = "Butuh ${req.name}! (Rep ≥${req.reqReputation}, Turnamen ≥${req.reqTournamentWins}, Menang ≥${req.reqRaceWins})") }
         } else {
             if (state.progress.coins < bike.price) {
                 soundEngine.playFalseStart()
@@ -1295,31 +1320,87 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleReplayPause() { _raceSnapshot.update { raceEngine.toggleReplayPause(it) } }
     fun closeReplay() { _raceSnapshot.update { raceEngine.stopReplay(it) } }
     fun giveJockeyInstruction(instruction: JockeyInstruction) { _raceSnapshot.update { raceEngine.giveJockeyInstruction(it, instruction) } }
+    fun shiftDown() { _raceSnapshot.update { raceEngine.shiftDown(it) } }
+    fun instructJockeyDownshift() { _raceSnapshot.update { raceEngine.instructJockeyDownshift(it) } }
+    fun toggleManualShiftMode() {
+        _uiState.update { state ->
+            val next = !state.progress.balancing.manualShiftMode
+            val updated = state.progress.copy(balancing = state.progress.balancing.copy(manualShiftMode = next))
+            storage.save(updated)
+            _raceSnapshot.update { it.copy(manualShiftMode = next) }
+            state.copy(progress = updated, noticeMessage = if (next) "Transmisi MANUAL aktif (GIGI - / GIGI +)!" else "Transmisi standar aktif.")
+        }
+    }
 
     fun setRaceDriverMode(mode: JockeyControlMode) {
         val state = _uiState.value
         val snap = _raceSnapshot.value
-        if (mode == JockeyControlMode.PERMANENT) {
-            val reason = jockeyUnavailableReason(state.progress, snap.playerBike.id)
-            if (reason != null) {
-                soundEngine.playFalseStart()
-                _uiState.update { it.copy(noticeMessage = reason) }
-                _raceSnapshot.update { it.copy(jockeyCanRun = false, jockeyRefusalReason = reason) }
-                return
+        val bike = snap.playerBike
+        var reason: String? = null
+        when (mode) {
+            JockeyControlMode.PERMANENT -> reason = jockeyUnavailableReason(state.progress, bike.id)
+            JockeyControlMode.SECOND -> {
+                val sj = state.progress.jockeyTransfer.secondJockey
+                reason = when {
+                    sj == null -> "Belum ada Joki Kedua! Rekrut dulu di menu TIM → JOKI."
+                    sj.injuredRacesLeft > 0 -> "${sj.name} lagi cedera (${sj.injuredRacesLeft} balap lagi)."
+                    sj.fatigue >= 85 -> "${sj.name} kecapekan (${sj.fatigue}%), istirahatin dulu!"
+                    bike.isBigBike && sj.maxCcAllowed < bike.stockCc -> "${sj.name} (${sj.trait.label}) nolak bawa motor di atas ${sj.maxCcAllowed}cc!"
+                    else -> null
+                }
             }
+            JockeyControlMode.ROOKIE -> {
+                val rk = state.progress.rookie
+                val bl = state.progress.balancing
+                reason = when {
+                    !rk.isGraduated -> "${rk.name} belum lulus jadi joki cadangan! Selesaikan latihannya di Basecamp."
+                    bl.rakaInjuredRacesLeft > 0 -> "${rk.name} lagi cedera (${bl.rakaInjuredRacesLeft} balap)."
+                    bl.rakaFatigue >= 85 -> "${rk.name} kecapekan (${bl.rakaFatigue}%), istirahatin dulu!"
+                    bike.id == "smuggle_superbike_1000" -> "${rk.name}: \"Nggak bang, Superbike 1000 Gelap ngeri banget!\""
+                    bike.id == "smuggle_satria_fu" -> "${rk.name}: \"Ampun bang, gua benci Satria FU Selundupan!\""
+                    bike.classTier.tier >= 3 -> "${rk.name}: \"Belum berani bawa 600cc ke atas bang, masih belajar!\""
+                    else -> null
+                }
+            }
+            else -> reason = null
+        }
+        if (reason != null) {
+            soundEngine.playFalseStart()
+            val suggestRaka = mode == JockeyControlMode.PERMANENT && state.progress.rookie.isGraduated && state.progress.balancing.rakaReady
+            _uiState.update { it.copy(noticeMessage = reason) }
+            _raceSnapshot.update { it.copy(jockeyCanRun = false, jockeyRefusalReason = reason, jockeyAutoSuggestRaka = suggestRaka) }
+            return
         }
         val updated = state.progress.copy(jockeyControlModeKey = mode.key)
         storage.save(updated)
         _uiState.update { it.copy(progress = updated, noticeMessage = null) }
         val perm = updated.permanentJockey
+        val second = updated.jockeyTransfer.secondJockey
+        val rk = updated.rookie
         val isAi = mode != JockeyControlMode.SELF
         _raceSnapshot.update {
             it.copy(
                 jockeyControlMode = mode,
                 activePermanentJockey = if (mode == JockeyControlMode.PERMANENT) perm else null,
+                activeSecondJockey = if (mode == JockeyControlMode.SECOND) second else null,
+                activeRookieDriver = if (mode == JockeyControlMode.ROOKIE) rk else null,
                 isAiDrivingPlayerBike = isAi,
-                activeDriverLabel = if (mode == JockeyControlMode.PERMANENT && perm != null) "Joki: ${perm.candidate.name} (Lv.${perm.level})" else "Kamu",
-                activeDriverQuote = if (mode == JockeyControlMode.PERMANENT) perm?.candidate?.quoteBefore else null,
+                jockeyCanRun = true,
+                jockeyRefusalReason = null,
+                driverTrait = if (mode == JockeyControlMode.SECOND) second?.trait else null,
+                driverFatiguePct = if (mode == JockeyControlMode.SECOND) second?.fatigue ?: 0 else if (mode == JockeyControlMode.ROOKIE) updated.balancing.rakaFatigue else 0,
+                activeDriverLabel = when {
+                    mode == JockeyControlMode.PERMANENT && perm != null -> "Joki: ${perm.candidate.name} (Lv.${perm.level})"
+                    mode == JockeyControlMode.SECOND && second != null -> "Joki 2: ${second.name}"
+                    mode == JockeyControlMode.ROOKIE -> "Cadangan: ${rk.name} (Lv.${rk.level})"
+                    else -> "Kamu"
+                },
+                activeDriverQuote = when {
+                    mode == JockeyControlMode.PERMANENT -> perm?.candidate?.quoteBefore
+                    mode == JockeyControlMode.SECOND -> "\"Gas bos, sesuai gaya ${second?.trait?.label ?: "gua"}!\""
+                    mode == JockeyControlMode.ROOKIE -> "\"Siap belajar bang, jangan terlalu galak ya!\""
+                    else -> null
+                },
             )
         }
     }
@@ -1906,6 +1987,94 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            // ── Sixth Big Update post-race hooks: Balancing, Transfer, Raka Reserve, Custom Orders ──
+            var nextBl = state.progress.balancing.copy(
+                driverWinStreak = if (result.won) state.progress.balancing.driverWinStreak + 1 else 0,
+                driverLoseStreak = if (!result.won) state.progress.balancing.driverLoseStreak + 1 else 0,
+                rakaFatigue = if (result.usedJockeyMode == JockeyControlMode.ROOKIE) (state.progress.balancing.rakaFatigue + 18).coerceAtMost(100) else (state.progress.balancing.rakaFatigue - 12).coerceAtLeast(0),
+                rakaInjuredRacesLeft = (state.progress.balancing.rakaInjuredRacesLeft - 1).coerceAtLeast(0),
+                rakaWins = state.progress.balancing.rakaWins + (if (result.usedJockeyMode == JockeyControlMode.ROOKIE && result.won) 1 else 0),
+                rakaLosses = state.progress.balancing.rakaLosses + (if (result.usedJockeyMode == JockeyControlMode.ROOKIE && !result.won) 1 else 0),
+                rakaLastMode = if (result.usedJockeyMode == JockeyControlMode.ROOKIE) result.mode.label else state.progress.balancing.rakaLastMode,
+                rakaUnusedStreak = if (result.usedJockeyMode == JockeyControlMode.ROOKIE) 0 else state.progress.balancing.rakaUnusedStreak + 1,
+            )
+            var nextJt = state.progress.jockeyTransfer
+            var nextSecond = nextJt.secondJockey
+            if (nextSecond != null) {
+                val usedSec = result.usedJockeyMode == JockeyControlMode.SECOND
+                val nextLeft = (nextSecond.contractRacesLeft - 1).coerceAtLeast(0)
+                val nextFat = if (usedSec) (nextSecond.fatigue + 16).coerceAtMost(100) else (nextSecond.fatigue - 12).coerceAtLeast(0)
+                val nextUnused = if (usedSec) 0 else nextSecond.unusedRaces + 1
+                var nextLate = nextSecond.lateSalaryCount
+                if (nextLeft % 3 == 0) {
+                    if (coins >= nextSecond.salaryPerCycle) {
+                        coins -= nextSecond.salaryPerCycle
+                    } else {
+                        nextLate += 1
+                    }
+                }
+                nextSecond = nextSecond.copy(
+                    wins = nextSecond.wins + (if (usedSec && result.won) 1 else 0),
+                    losses = nextSecond.losses + (if (usedSec && !result.won) 1 else 0),
+                    fatigue = nextFat,
+                    injuredRacesLeft = (nextSecond.injuredRacesLeft - 1).coerceAtLeast(0),
+                    contractRacesLeft = nextLeft,
+                    unusedRaces = nextUnused,
+                    lateSalaryCount = nextLate,
+                    morale = (nextSecond.morale + (if (usedSec && result.won) 6 else if (nextUnused >= 5) -8 else 0)).coerceIn(10, 100),
+                )
+                if (nextLate >= 2 || nextUnused >= 8) {
+                    nextJt = nextJt.copy(
+                        secondJockey = null,
+                        releasedOrSoldIds = nextJt.releasedOrSoldIds + nextSecond.id,
+                        lastMessage = "${nextSecond.name} cabut ke Bengkel Rival karena dicuekin/telat gaji!",
+                    )
+                } else {
+                    val pUse = nextJt.permUsesRecent + (if (usedPerm) 1 else 0)
+                    val sUse = nextJt.secondUsesRecent + (if (usedSec) 1 else 0)
+                    val jeal = if ((nextPermJockey != null && nextSecond.salaryPerCycle > nextPermJockey.candidate.winSalary) || (sUse - pUse >= 2)) (nextJt.permJealousy + 8).coerceAtMost(100) else (nextJt.permJealousy - 5).coerceAtLeast(0)
+                    val duo = if (pUse >= 1 && sUse >= 1 && kotlin.math.abs(pUse - sUse) <= 1) (nextJt.duoChemistry + 6).coerceAtMost(100) else nextJt.duoChemistry
+                    nextJt = nextJt.copy(
+                        secondJockey = nextSecond,
+                        permUsesRecent = pUse,
+                        secondUsesRecent = sUse,
+                        permJealousy = jeal,
+                        duoChemistry = duo,
+                    )
+                }
+            }
+            if (nextJt.pendingOffer == null && Random.nextFloat() < 0.14f) {
+                if (nextJt.secondJockey != null) {
+                    val sj = nextJt.secondJockey!!
+                    nextJt = nextJt.copy(
+                        pendingOffer = IncomingTransferOffer(sj.id, sj.name, "Bengkel Bintang Kilat", 2200 + (sj.wins * 400), 160),
+                    )
+                } else if (state.progress.rookie.isGraduated) {
+                    nextJt = nextJt.copy(
+                        pendingOffer = IncomingTransferOffer("rookie", state.progress.rookie.name, "Tim Sebelah", 1800, 120),
+                    )
+                }
+            }
+            // Track races vs transfer candidates for unlocking recruitment
+            val nextRvs = nextJt.racesVsCandidate.toMutableMap()
+            TransferJockeyCatalog.all.forEach { c ->
+                if (result.mode == RaceMode.CITY_DUEL || result.mode == RaceMode.DIRECT_NPC_DUEL || result.mode == RaceMode.QUICK_RACE || result.mode == RaceMode.FFA_CLASS || result.mode == RaceMode.TOURNAMENT) {
+                    nextRvs[c.id] = (nextRvs[c.id] ?: 0) + (if (Random.nextFloat() < 0.45f) 1 else 0)
+                }
+            }
+            nextJt = nextJt.copy(racesVsCandidate = nextRvs)
+
+            // Custom workshop order deadlines & spawning
+            var nextOrders = state.progress.customOrders.map { it.copy(racesLeft = it.racesLeft - 1) }
+            val expired = nextOrders.filter { it.racesLeft <= 0 }
+            if (expired.isNotEmpty()) {
+                nextRw = nextRw.copy(playerReputation = (nextRw.playerReputation - expired.size * 5).coerceAtLeast(10))
+                nextOrders = nextOrders.filter { it.racesLeft > 0 }
+            }
+            if (nextOrders.size < 3 && Random.nextFloat() < 0.50f) {
+                nextOrders = nextOrders + CustomOrderCatalog.generate(nextRw.playerReputation, state.progress.unlockedLicenseLevel >= 1)
+            }
+
             var updated = state.progress.copy(
                 coins = coins,
                 ownedBikeIds = owned,
@@ -1928,6 +2097,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 activeSponsorContract = nextSponsor,
                 weekendEvent = nextWeekend,
                 frameModByBike = nextFrameMods,
+                balancing = nextBl,
+                jockeyTransfer = nextJt,
+                customOrders = nextOrders,
                 leagueSeason = nextLeague,
                 storyMode = nextStory,
                 touring = nextTouring,
@@ -3037,6 +3209,328 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
         _uiState.update { it.copy(screen = AppScreen.RACE, noticeMessage = "Sparring gratis! ${state.progress.rookie.name} ikut nonton.") }
         _raceSnapshot.value = buildSnapshot(mode = RaceMode.JOCKEY_SPAR, bikeId = targetId, distance = RaceDistance.M201, customOpponent = customOpp)
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // ── Sixth Big Update Actions: Pasar Gelap, Big Bike Parts, Transfer, Custom Orders ──
+    // ─────────────────────────────────────────────────────────────────────────
+    fun openBlackMarket() {
+        _uiState.update { state ->
+            val refreshed = state.progress.blackMarket.refreshIfNeeded(DailyMissionCatalog.currentDayKey())
+            val updated = state.progress.copy(blackMarket = refreshed)
+            storage.save(updated)
+            state.copy(screen = AppScreen.BLACK_MARKET, progress = updated, noticeMessage = null)
+        }
+    }
+
+    fun buyBlackMarketItem(itemId: String) {
+        val def = BlackMarketCatalog.byId(itemId) ?: return
+        _uiState.update { state ->
+            val bm = state.progress.blackMarket
+            val stock = bm.stockOf(itemId)
+            val price = bm.priceOf(def)
+            if (stock <= 0) return@update state.copy(noticeMessage = "Stok ${def.name} habis hari ini! Cek besok.")
+            if (state.progress.coins < price) {
+                soundEngine.playFalseStart()
+                return@update state.copy(noticeMessage = "Koin kurang (${formatCoins(price)})!")
+            }
+            // Occasional raid while shopping (not too frequent!)
+            val raided = Random.nextFloat() < 0.14f
+            soundEngine.playUpgrade()
+            val updatedBm = bm.copy(
+                ownedItemIds = bm.ownedItemIds + itemId,
+                stockByItem = bm.stockByItem + (itemId to (stock - 1).coerceAtLeast(0)),
+                raidActive = raided,
+                raidPendingItemId = if (raided) itemId else null,
+                raidPendingFine = 1400 + (price / 2),
+                lastNotice = if (raided) "RAZIA MENDADAK! Kabur atau kena denda!" else "Beli ${def.name}! Pasang di BENGKEL.",
+            )
+            val updated = state.progress.copy(coins = state.progress.coins - price, blackMarket = updatedBm)
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = updatedBm.lastNotice)
+        }
+    }
+
+    fun sellBlackMarketItem(itemId: String) {
+        val def = BlackMarketCatalog.byId(itemId) ?: return
+        _uiState.update { state ->
+            val bm = state.progress.blackMarket
+            if (itemId !in bm.ownedItemIds) return@update state
+            val sell = bm.sellBackPrice(def)
+            soundEngine.playCoin()
+            val cleanedEq = bm.equippedItemsByBike.mapValues { (_, s) -> s - itemId }
+            val updated = state.progress.copy(
+                coins = state.progress.coins + sell,
+                blackMarket = bm.copy(ownedItemIds = bm.ownedItemIds - itemId, equippedItemsByBike = cleanedEq),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Jual balik ${def.name}: +${formatCoins(sell)} Koin (harga jatuh).")
+        }
+    }
+
+    fun toggleEquipBlackMarketItem(bikeId: String, itemId: String) {
+        val def = BlackMarketCatalog.byId(itemId) ?: return
+        val bike = BikeCatalog.byId(bikeId)
+        _uiState.update { state ->
+            val bm = state.progress.blackMarket
+            if (itemId !in bm.ownedItemIds) return@update state
+            if (def.injectionOrBigOnly && !bike.isInjection && !bike.isBigBike) {
+                return@update state.copy(noticeMessage = "${def.name} khusus motor injeksi / motor gede!")
+            }
+            val current = bm.equippedItemsByBike[bikeId].orEmpty()
+            val next = if (itemId in current) current - itemId else current + itemId
+            soundEngine.playCoin()
+            val updated = state.progress.copy(blackMarket = bm.copy(equippedItemsByBike = bm.equippedItemsByBike + (bikeId to next)))
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = if (itemId in next) "${def.name} terpasang di ${bike.shortName}!" else "${def.name} dilepas.")
+        }
+    }
+
+    fun buySmuggledBike(bikeId: String) {
+        val bike = BikeCatalog.byId(bikeId)
+        _uiState.update { state ->
+            if (bike.id in state.progress.ownedBikeIds) return@update state.copy(noticeMessage = "Sudah punya ${bike.shortName}!")
+            val bm = state.progress.blackMarket
+            if (bike.id == "smuggle_superbike_1000" && !bm.superbikeAvailableToday) {
+                return@update state.copy(noticeMessage = if (bm.superbikeBoughtByRival) "Keduluan Koh Anton! Cek besok lagi." else "Stok Superbike 1000 Gelap kosong hari ini.")
+            }
+            if (state.progress.coins < bike.price) {
+                soundEngine.playFalseStart()
+                return@update state.copy(noticeMessage = "Koin kurang (${formatCoins(bike.price)})!")
+            }
+            val raided = Random.nextFloat() < 0.18f
+            soundEngine.playWin()
+            val updated = state.progress.copy(
+                coins = state.progress.coins - bike.price,
+                ownedBikeIds = state.progress.ownedBikeIds + bike.id,
+                selectedBikeId = bike.id,
+                blackMarket = bm.copy(
+                    superbikeAvailableToday = if (bike.id == "smuggle_superbike_1000") false else bm.superbikeAvailableToday,
+                    raidActive = raided,
+                    raidPendingBikeId = if (raided) bike.id else null,
+                    raidPendingFine = if (bike.id == "smuggle_superbike_1000") 18000 else 3200,
+                    lastNotice = if (raided) "RAZIA! Kabur bawa ${bike.shortName} atau disita!" else "DAPAT ${bike.shortName} [TANPA SURAT]!",
+                ),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = updated.blackMarket.lastNotice)
+        }
+    }
+
+    fun resolveBlackMarketRaid(tryEscape: Boolean) {
+        _uiState.update { state ->
+            val bm = state.progress.blackMarket
+            if (!bm.raidActive) return@update state
+            if (tryEscape && Random.nextFloat() < 0.62f) {
+                soundEngine.playWin()
+                val rw = state.progress.rivalWorkshop.copy(playerReputation = (state.progress.rivalWorkshop.playerReputation + 4).coerceAtMost(100))
+                val updated = state.progress.copy(rivalWorkshop = rw, blackMarket = bm.copy(raidActive = false, raidPendingBikeId = null, raidPendingItemId = null, lastNotice = "Berhasil kabur dari razia! Reputasi +4!"))
+                storage.save(updated)
+                state.copy(progress = updated, noticeMessage = "Lolos dari razia! Anak tongkrongan salut!")
+            } else {
+                soundEngine.playFalseStart()
+                val fine = bm.raidPendingFine.coerceAtMost(state.progress.coins)
+                val nextImpound = bm.raidPendingBikeId?.let { bm.impoundedBikeIds + it } ?: bm.impoundedBikeIds
+                val nextOwnedItems = bm.raidPendingItemId?.let { bm.ownedItemIds - it } ?: bm.ownedItemIds
+                val updated = state.progress.copy(
+                    coins = state.progress.coins - fine,
+                    blackMarket = bm.copy(
+                        raidActive = false,
+                        raidPendingBikeId = null,
+                        raidPendingItemId = null,
+                        ownedItemIds = nextOwnedItems,
+                        impoundedBikeIds = nextImpound,
+                        lastNotice = "KETANGKAP! Denda ${formatCoins(fine)} Koin & barang disita!",
+                    ),
+                )
+                storage.save(updated)
+                state.copy(progress = updated, noticeMessage = updated.blackMarket.lastNotice)
+            }
+        }
+    }
+
+    fun redeemImpoundedBike(bikeId: String) {
+        val bike = BikeCatalog.byId(bikeId)
+        val fine = if (bikeId == "smuggle_superbike_1000") 15000 else 3500
+        _uiState.update { state ->
+            if (state.progress.coins < fine) return@update state.copy(noticeMessage = "Koin kurang buat nebus (${formatCoins(fine)})!")
+            soundEngine.playCoin()
+            val updated = state.progress.copy(
+                coins = state.progress.coins - fine,
+                blackMarket = state.progress.blackMarket.copy(impoundedBikeIds = state.progress.blackMarket.impoundedBikeIds - bikeId),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "${bike.shortName} berhasil ditebus!")
+        }
+    }
+
+    // #7 Exclusive Big-Bike Parts
+    fun upgradeBigBikePart(bikeId: String, part: BigBikePartType) {
+        val bike = BikeCatalog.byId(bikeId)
+        if (!bike.isBigBike) return
+        _uiState.update { state ->
+            val currentMap = state.progress.bigBikePartsOf(bikeId)
+            val lvl = currentMap[part.key] ?: 0
+            if (lvl >= 3) return@update state.copy(noticeMessage = "${part.label} sudah mentok Lv.3!")
+            val cost = (part.baseCost * (1f + lvl * 0.65f)).toInt()
+            if (state.progress.coins < cost) {
+                soundEngine.playFalseStart()
+                return@update state.copy(noticeMessage = "Koin kurang (${formatCoins(cost)})!")
+            }
+            soundEngine.playUpgrade()
+            val nextMap = currentMap + (part.key to (lvl + 1))
+            val updated = state.progress.copy(
+                coins = state.progress.coins - cost,
+                bigBikePartsByBike = state.progress.bigBikePartsByBike + (bikeId to nextMap),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "${part.label} naik ke Lv.${lvl + 1} di ${bike.shortName}!")
+        }
+    }
+
+    // #1 Transfer Joki Actions
+    fun recruitSecondJockey(candidateId: String) {
+        val cand = TransferJockeyCatalog.byId(candidateId) ?: return
+        _uiState.update { state ->
+            val jt = state.progress.jockeyTransfer
+            if (jt.secondJockey != null) return@update state.copy(noticeMessage = "Slot Joki Kedua penuh! Lepas dulu kalau mau ganti.")
+            val races = jt.racesVsCandidate[cand.id] ?: 0
+            val rep = state.progress.rivalWorkshop.playerReputation
+            if (races < cand.reqRacesAgainst || rep < cand.reqReputation) {
+                return@update state.copy(noticeMessage = "Syarat belum cukup: balap ≥${cand.reqRacesAgainst}× (sekarang $races) & Rep ≥${cand.reqReputation} (sekarang $rep).")
+            }
+            if (state.progress.coins < cand.transferFee) {
+                soundEngine.playFalseStart()
+                return@update state.copy(noticeMessage = "Koin kurang buat biaya transfer (${formatCoins(cand.transferFee)})!")
+            }
+            soundEngine.playWin()
+            val hired = ContractedJockey(
+                id = cand.id, name = cand.name, skillRating = cand.skillRating, salaryPerCycle = cand.salaryPerCycle,
+                contractRacesLeft = 10, trait = cand.trait, maxCcAllowed = cand.maxCcAllowed,
+                helmetHex = cand.helmetHex, shirtHex = cand.shirtHex,
+            )
+            val updated = state.progress.copy(
+                coins = state.progress.coins - cand.transferFee,
+                jockeyTransfer = jt.copy(secondJockey = hired, releasedOrSoldIds = jt.releasedOrSoldIds - cand.id, lastMessage = "${cand.name} resmi gabung sebagai Joki Kedua!"),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "${cand.name} resmi gabung tim!")
+        }
+    }
+
+    fun renewSecondJockey() {
+        _uiState.update { state ->
+            val jt = state.progress.jockeyTransfer
+            val sj = jt.secondJockey ?: return@update state
+            val newSal = if (sj.wins >= 3) (sj.salaryPerCycle * 1.18f).toInt() else sj.salaryPerCycle
+            val fee = newSal * 2
+            if (state.progress.coins < fee) return@update state.copy(noticeMessage = "Koin kurang buat perpanjang (${formatCoins(fee)})!")
+            soundEngine.playUpgrade()
+            val updated = state.progress.copy(
+                coins = state.progress.coins - fee,
+                jockeyTransfer = jt.copy(secondJockey = sj.copy(contractRacesLeft = 10, salaryPerCycle = newSal, lateSalaryCount = 0, morale = (sj.morale + 10).coerceAtMost(100))),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Kontrak ${sj.name} diperpanjang (Gaji ${formatCoins(newSal)})!")
+        }
+    }
+
+    fun releaseSecondJockey() {
+        _uiState.update { state ->
+            val jt = state.progress.jockeyTransfer
+            val sj = jt.secondJockey ?: return@update state
+            val updated = state.progress.copy(
+                jockeyControlModeKey = if (state.progress.jockeyControlMode == JockeyControlMode.SECOND) JockeyControlMode.SELF.key else state.progress.jockeyControlModeKey,
+                jockeyTransfer = jt.copy(secondJockey = null, releasedOrSoldIds = jt.releasedOrSoldIds + sj.id, lastMessage = "${sj.name} dilepas bebas."),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "${sj.name} dilepas!")
+        }
+    }
+
+    fun respondTransferOffer(acceptSell: Boolean) {
+        _uiState.update { state ->
+            val jt = state.progress.jockeyTransfer
+            val offer = jt.pendingOffer ?: return@update state
+            if (acceptSell) {
+                soundEngine.playCoin()
+                val nextRk = if (offer.targetJockeyId == "rookie") state.progress.rookie.copy(stageStep = RookieStage.RECRUITED_RIVAL.step) else state.progress.rookie
+                val nextSec = if (offer.targetJockeyId != "rookie") null else jt.secondJockey
+                val updated = state.progress.copy(
+                    coins = state.progress.coins + offer.offerCoins,
+                    rookie = nextRk,
+                    jockeyTransfer = jt.copy(secondJockey = nextSec, pendingOffer = null, releasedOrSoldIds = jt.releasedOrSoldIds + offer.targetJockeyId, lastMessage = "${offer.targetName} dilepas ke ${offer.buyerTeam}! +${formatCoins(offer.offerCoins)} Koin"),
+                )
+                storage.save(updated)
+                state.copy(progress = updated, noticeMessage = updated.jockeyTransfer.lastMessage)
+            } else {
+                val sj = jt.secondJockey
+                val nextSec = if (sj != null && offer.targetJockeyId == sj.id) sj.copy(salaryPerCycle = sj.salaryPerCycle + offer.keepSalaryRaise, morale = (sj.morale + 14).coerceAtMost(100)) else sj
+                val updated = state.progress.copy(jockeyTransfer = jt.copy(secondJockey = nextSec, pendingOffer = null, lastMessage = "${offer.targetName} dipertahankan dengan kenaikan gaji!"))
+                storage.save(updated)
+                state.copy(progress = updated, noticeMessage = updated.jockeyTransfer.lastMessage)
+            }
+        }
+    }
+
+    // #2 Custom Workshop Orders
+    fun submitCustomOrder(orderId: String, tune: CustomOrderTune) {
+        _uiState.update { state ->
+            val order = state.progress.customOrders.firstOrNull { it.id == orderId } ?: return@update state
+            val bike = BikeCatalog.byId(order.bikeId)
+            val cost = tune.cost(bike.isBigBike)
+            if (cost > order.budgetCoins) {
+                soundEngine.playFalseStart()
+                return@update state.copy(noticeMessage = "Melewati budget pelanggan (${formatCoins(cost)} / ${formatCoins(order.budgetCoins)})!")
+            }
+            val (score, evalNote) = CustomOrderCatalog.evaluate(order, tune)
+            val leftover = (order.budgetCoins - cost).coerceAtLeast(0)
+            val payout = when {
+                score >= 82 -> (leftover + 750 * order.difficulty.rewardMult).toInt()
+                score >= 58 -> (leftover + 350 * order.difficulty.rewardMult).toInt()
+                else -> (leftover * 0.25f).toInt()
+            }
+            val repDelta = if (score >= 82) order.difficulty.repReward else if (score < 58) -order.difficulty.repPenalty else 1
+            if (score >= 58) soundEngine.playWin() else soundEngine.playFalseStart()
+            val rw = state.progress.rivalWorkshop.copy(playerReputation = (state.progress.rivalWorkshop.playerReputation + repDelta).coerceIn(10, 100))
+            val nextBl = if (order.helperAssigned == "raka") state.progress.balancing.copy(rakaMechanicSkill = (state.progress.balancing.rakaMechanicSkill + 1).coerceAtMost(10)) else state.progress.balancing
+            val rest = state.progress.customOrders.filterNot { it.id == orderId }
+            val updated = state.progress.copy(
+                coins = state.progress.coins + payout,
+                rivalWorkshop = rw,
+                customOrders = rest,
+                balancing = nextBl,
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Skor $score/100 • +${formatCoins(payout)} Koin! $evalNote")
+        }
+    }
+
+    fun rejectCustomOrder(orderId: String) {
+        _uiState.update { state ->
+            val rest = state.progress.customOrders.filterNot { it.id == orderId }
+            val streak = state.progress.balancing.rejectedOrdersStreak + 1
+            val repDrop = if (streak >= 3) 4 else 0
+            val updated = state.progress.copy(
+                customOrders = rest,
+                balancing = state.progress.balancing.copy(rejectedOrdersStreak = streak),
+                rivalWorkshop = state.progress.rivalWorkshop.copy(playerReputation = (state.progress.rivalWorkshop.playerReputation - repDrop).coerceAtLeast(10)),
+            )
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = if (repDrop > 0) "Kebanyakan nolak order! Reputasi -$repDrop." else "Orderan ditolak.")
+        }
+    }
+
+    fun toggleHelperOnCustomOrder(orderId: String, helper: String) {
+        _uiState.update { state ->
+            val list = state.progress.customOrders.map {
+                if (it.id == orderId) it.copy(helperAssigned = if (it.helperAssigned == helper) null else helper, racesLeft = if (it.helperAssigned == null) it.racesLeft + 1 else it.racesLeft)
+                else it
+            }
+            val updated = state.progress.copy(customOrders = list)
+            storage.save(updated)
+            state.copy(progress = updated, noticeMessage = "Status bantuan tim diperbarui.")
+        }
     }
 
     override fun onCleared() {

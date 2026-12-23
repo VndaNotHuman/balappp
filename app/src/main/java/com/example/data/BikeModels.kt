@@ -41,6 +41,9 @@ enum class BikeBodyStyle {
     SLEEP_JUPITER_200,
     SLEEP_SATRIA_250,
     SLEEP_FFA_300,
+    BIG_SPORT,
+    BIG_NAKED,
+    BIG_SUPERBIKE,
 }
 
 enum class RaceDistance(
@@ -337,7 +340,16 @@ data class BikeDefinition(
     val tagline: String,
     val defaultColorIndex: Int = 0,
     val palette: List<BikeColorOption>,
+    val isSmuggled: Boolean = false,
+    val isBlackMarketOnly: Boolean = false,
+    val classTierOverride: BikeClassTier? = null,
+    val requiredLicenseTier: Int = 0,
+    val maxRpmOverride: Int? = null,
+    val specialNote: String = "",
 ) {
+    val isBigBike: Boolean get() = classTier.isBigBike
+    val classTier: BikeClassTier
+        get() = classTierOverride ?: BikeClassTier.forCc(((kotlin.math.PI / 4.0) * stockBoreMm * stockBoreMm * strokeMm / 1000.0).roundToInt())
     val stockCc: Int
         get() = ((PI / 4.0) * stockBoreMm * stockBoreMm * strokeMm / 1000.0).roundToInt()
 
@@ -1010,13 +1022,218 @@ object BikeCatalog {
                 BikeColorOption("Putih Mutiara", 0xFFF1F5F9, 0xFFEF4444),
             ),
         ),
+        // ── 16 BIG BIKES (250cc - 1000cc, fictional original names!) ──
+        BikeDefinition(
+            id = "veloce_r25", name = "Veloce R25 Twin", shortName = "Veloce R25", shortSwapCode = "VR25",
+            stockBoreMm = 60.0f, strokeMm = 44.1f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 52000, bodyStyle = BikeBodyStyle.BIG_SPORT, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 178f, baseAccel = 2.02f, basePowerHp = 36f, baseWeightKg = 158f,
+            tagline = "250cc sport twin jinak & stabil, napas panjang buat naik kelas.",
+            palette = listOf(BikeColorOption("Biru Balap", 0xFF1D4ED8, 0xFFF8FAFC), BikeColorOption("Hitam Merah", 0xFF181C26, 0xFFEF4444)),
+            classTierOverride = BikeClassTier.CC_250, requiredLicenseTier = 1, maxRpmOverride = 13500,
+        ),
+        BikeDefinition(
+            id = "kurozaka_250s", name = "Kurozaka 250S", shortName = "Kurozaka 250", shortSwapCode = "KZ25",
+            stockBoreMm = 62.0f, strokeMm = 41.2f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 58000, bodyStyle = BikeBodyStyle.BIG_SPORT, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 183f, baseAccel = 2.16f, basePowerHp = 39f, baseWeightKg = 152f,
+            tagline = "250cc twin galak di awal! Respons gas tajam.",
+            palette = listOf(BikeColorOption("Hijau Lime", 0xFF16A34A, 0xFF111827), BikeColorOption("Putih Neon", 0xFFE2E8F0, 0xFF00E5FF)),
+            classTierOverride = BikeClassTier.CC_250, requiredLicenseTier = 1, maxRpmOverride = 14000,
+        ),
+        BikeDefinition(
+            id = "strada_250gt", name = "Strada 250 GT", shortName = "Strada 250", shortSwapCode = "ST25",
+            stockBoreMm = 58.0f, strokeMm = 47.2f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 55000, bodyStyle = BikeBodyStyle.BIG_NAKED, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 175f, baseAccel = 2.08f, basePowerHp = 35f, baseWeightKg = 160f,
+            tagline = "250cc naked santai tapi tahan panas buat touring & tol.",
+            palette = listOf(BikeColorOption("Abu Titanium", 0xFF475569, 0xFFF59E0B), BikeColorOption("Merah Marun", 0xFF991B1B, 0xFFFDE047)),
+            classTierOverride = BikeClassTier.CC_250, requiredLicenseTier = 1, maxRpmOverride = 12800,
+        ),
+        BikeDefinition(
+            id = "vortex_400", name = "Vortex 400R", shortName = "Vortex 400R", shortSwapCode = "VX40",
+            stockBoreMm = 67.0f, strokeMm = 56.6f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 78000, bodyStyle = BikeBodyStyle.BIG_SPORT, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 205f, baseAccel = 2.38f, basePowerHp = 52f, baseWeightKg = 166f,
+            tagline = "400cc lebih galak dari 250! Siap libas 402m & 1km.",
+            palette = listOf(BikeColorOption("Oranye Api", 0xFFEA580C, 0xFF111827), BikeColorOption("Biru Malam", 0xFF1E3A8A, 0xFF38BDF8)),
+            classTierOverride = BikeClassTier.CC_400, requiredLicenseTier = 2, maxRpmOverride = 14200,
+        ),
+        BikeDefinition(
+            id = "aether_400x", name = "Aether 400X", shortName = "Aether 400X", shortSwapCode = "AE40",
+            stockBoreMm = 66.0f, strokeMm = 58.3f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 82000, bodyStyle = BikeBodyStyle.BIG_NAKED, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 199f, baseAccel = 2.44f, basePowerHp = 50f, baseWeightKg = 162f,
+            tagline = "400cc seimbang, stabil & enak buat nyalip rapat.",
+            palette = listOf(BikeColorOption("Perak Gelap", 0xFF64748B, 0xFF00E5FF), BikeColorOption("Kuning Racing", 0xFFEAB308, 0xFF111827)),
+            classTierOverride = BikeClassTier.CC_400, requiredLicenseTier = 2, maxRpmOverride = 13800,
+        ),
+        BikeDefinition(
+            id = "zephyr_600", name = "Zephyr 600RR", shortName = "Zephyr 600", shortSwapCode = "ZP60",
+            stockBoreMm = 67.0f, strokeMm = 42.5f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 128000, bodyStyle = BikeBodyStyle.BIG_SPORT, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 252f, baseAccel = 2.74f, basePowerHp = 112f, baseWeightKg = 178f,
+            tagline = "600cc supersport! Putaran atas teriak & galak di trek lurus.",
+            palette = listOf(BikeColorOption("Merah Corsa", 0xFFDC2626, 0xFFF8FAFC), BikeColorOption("Cyan Track", 0xFF0891B2, 0xFFFDE047)),
+            classTierOverride = BikeClassTier.CC_600, requiredLicenseTier = 3, maxRpmOverride = 15800,
+        ),
+        BikeDefinition(
+            id = "kaze_600t", name = "Kaze 600 Track", shortName = "Kaze 600", shortSwapCode = "KZ60",
+            stockBoreMm = 68.0f, strokeMm = 41.2f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 135000, bodyStyle = BikeBodyStyle.BIG_SPORT, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 256f, baseAccel = 2.66f, basePowerHp = 116f, baseWeightKg = 174f,
+            tagline = "600cc napas panjang, agak jinak di start tapi meledak di atas!",
+            palette = listOf(BikeColorOption("Hijau Track", 0xFF15803D, 0xFFF8FAFC), BikeColorOption("Hitam Emas", 0xFF111827, 0xFFFACC15)),
+            classTierOverride = BikeClassTier.CC_600, requiredLicenseTier = 3, maxRpmOverride = 16000,
+        ),
+        BikeDefinition(
+            id = "brutus_650", name = "Brutus 650N", shortName = "Brutus 650", shortSwapCode = "BR65",
+            stockBoreMm = 83.0f, strokeMm = 60.0f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 118000, bodyStyle = BikeBodyStyle.BIG_NAKED, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 228f, baseAccel = 2.86f, basePowerHp = 78f, baseWeightKg = 186f,
+            tagline = "650cc naked torsi bawah gede! Enak nyalip tapi top kalah supersport.",
+            palette = listOf(BikeColorOption("Hitam Matte", 0xFF1F2937, 0xFFF59E0B), BikeColorOption("Merah Bata", 0xFFB91C1C, 0xFF111827)),
+            classTierOverride = BikeClassTier.CC_650, requiredLicenseTier = 3, maxRpmOverride = 12200,
+        ),
+        BikeDefinition(
+            id = "toro_650s", name = "Toro 650 Street", shortName = "Toro 650", shortSwapCode = "TR65",
+            stockBoreMm = 82.0f, strokeMm = 61.5f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 122000, bodyStyle = BikeBodyStyle.BIG_NAKED, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 232f, baseAccel = 2.80f, basePowerHp = 82f, baseWeightKg = 184f,
+            tagline = "650cc street fighter lincah, cocok buat balap kota & fun FFA.",
+            palette = listOf(BikeColorOption("Biru Cobalt", 0xFF2563EB, 0xFFFDE047), BikeColorOption("Putih Matte", 0xFFE2E8F0, 0xFFEF4444)),
+            classTierOverride = BikeClassTier.CC_650, requiredLicenseTier = 3, maxRpmOverride = 12500,
+        ),
+        BikeDefinition(
+            id = "spectre_750", name = "Spectre 750R", shortName = "Spectre 750", shortSwapCode = "SP75",
+            stockBoreMm = 70.0f, strokeMm = 48.7f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 165000, bodyStyle = BikeBodyStyle.BIG_SPORT, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 268f, baseAccel = 3.04f, basePowerHp = 138f, baseWeightKg = 185f,
+            tagline = "750cc seimbang & galak di semua jarak.",
+            palette = listOf(BikeColorOption("Ungu Gelap", 0xFF7E22CE, 0xFF00E5FF), BikeColorOption("Biru Suzuki", 0xFF0284C7, 0xFFF8FAFC)),
+            classTierOverride = BikeClassTier.CC_750, requiredLicenseTier = 4, maxRpmOverride = 15200,
+        ),
+        BikeDefinition(
+            id = "valkyrie_750s", name = "Valkyrie 750S", shortName = "Valkyrie 750", shortSwapCode = "VK75",
+            stockBoreMm = 71.0f, strokeMm = 47.3f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 172000, bodyStyle = BikeBodyStyle.BIG_SPORT, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 272f, baseAccel = 3.10f, basePowerHp = 142f, baseWeightKg = 182f,
+            tagline = "750cc liar & ringan! Butuh tombol TAHAN pas NOS nyala.",
+            palette = listOf(BikeColorOption("Hitam Neon", 0xFF0F172A, 0xFF00E5FF), BikeColorOption("Crimson", 0xFF991B1B, 0xFFFACC15)),
+            classTierOverride = BikeClassTier.CC_750, requiredLicenseTier = 4, maxRpmOverride = 15400,
+        ),
+        BikeDefinition(
+            id = "fury_900", name = "Fury 900 Naked", shortName = "Fury 900", shortSwapCode = "FR90",
+            stockBoreMm = 78.0f, strokeMm = 59.1f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 215000, bodyStyle = BikeBodyStyle.BIG_NAKED, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 268f, baseAccel = 3.28f, basePowerHp = 148f, baseWeightKg = 188f,
+            tagline = "900cc torsi serem! Salah GEBER ban belakang langsung spin.",
+            palette = listOf(BikeColorOption("Oranye Neon", 0xFFF97316, 0xFF111827), BikeColorOption("Abu Carbon", 0xFF334155, 0xFFEF4444)),
+            classTierOverride = BikeClassTier.CC_900, requiredLicenseTier = 4, maxRpmOverride = 13200,
+        ),
+        BikeDefinition(
+            id = "diablo_900r", name = "Diablo 900R", shortName = "Diablo 900", shortSwapCode = "DB90",
+            stockBoreMm = 79.0f, strokeMm = 57.6f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 228000, bodyStyle = BikeBodyStyle.BIG_NAKED, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 276f, baseAccel = 3.34f, basePowerHp = 155f, baseWeightKg = 184f,
+            tagline = "900cc super liar! Wheelie brutal & bensin boros banget.",
+            palette = listOf(BikeColorOption("Merah Setan", 0xFFDC2626, 0xFF111827), BikeColorOption("Hitam Merah", 0xFF111827, 0xFFEF4444)),
+            classTierOverride = BikeClassTier.CC_900, requiredLicenseTier = 4, maxRpmOverride = 13600,
+        ),
+        BikeDefinition(
+            id = "apex_1000", name = "Apex 1000RR", shortName = "Apex 1000RR", shortSwapCode = "AX1K",
+            stockBoreMm = 79.0f, strokeMm = 50.9f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 320000, bodyStyle = BikeBodyStyle.BIG_SUPERBIKE, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 299f, baseAccel = 3.55f, basePowerHp = 198f, baseWeightKg = 190f,
+            tagline = "Raja resmi 1000cc superbike! Harga, part, & servis paling mahal.",
+            palette = listOf(BikeColorOption("Putih Biru Merah", 0xFFF1F5F9, 0xFFDC2626), BikeColorOption("Carbon Emas", 0xFF111827, 0xFFFACC15)),
+            classTierOverride = BikeClassTier.CC_1000, requiredLicenseTier = 5, maxRpmOverride = 14800,
+        ),
+        BikeDefinition(
+            id = "sovereign_1000", name = "Sovereign 1000GP", shortName = "Sovereign 1000", shortSwapCode = "SV1K",
+            stockBoreMm = 80.0f, strokeMm = 49.7f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 345000, bodyStyle = BikeBodyStyle.BIG_SUPERBIKE, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 306f, baseAccel = 3.48f, basePowerHp = 205f, baseWeightKg = 186f,
+            tagline = "Superbike 1000cc napas panjang! Mengamuk di 1km & 2km.",
+            palette = listOf(BikeColorOption("Merah Italia", 0xFFB91C1C, 0xFFF8FAFC), BikeColorOption("Hitam Perak", 0xFF1E293B, 0xFF94A3B8)),
+            classTierOverride = BikeClassTier.CC_1000, requiredLicenseTier = 5, maxRpmOverride = 15200,
+        ),
+        BikeDefinition(
+            id = "phantom_1000", name = "Phantom 1000 Evo", shortName = "Phantom 1000", shortSwapCode = "PH1K",
+            stockBoreMm = 81.0f, strokeMm = 48.5f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 375000, bodyStyle = BikeBodyStyle.BIG_SUPERBIKE, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 310f, baseAccel = 3.65f, basePowerHp = 212f, baseWeightKg = 182f,
+            tagline = "Superbike resmi paling liar! Wajib pakai TAHAN & AMAN.",
+            palette = listOf(BikeColorOption("Carbon Cyan", 0xFF090D16, 0xFF00E5FF), BikeColorOption("Hijau Evo", 0xFF16A34A, 0xFFFDE047)),
+            classTierOverride = BikeClassTier.CC_1000, requiredLicenseTier = 5, maxRpmOverride = 15500,
+        ),
+        // ── 5 NEW SMUGGLED BIKES (Pasar Gelap only, NO PAPERS!) ──
+        BikeDefinition(
+            id = "smuggle_mio_thai", name = "Mio Sporty Mesin Thailand", shortName = "Mio Thailand", shortSwapCode = "MTH",
+            stockBoreMm = 63.0f, strokeMm = 57.9f, transmission = TransmissionType.MATIC, isInjection = false,
+            price = 8900, bodyStyle = BikeBodyStyle.MIO_KARBU, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 132f, baseAccel = 2.42f, basePowerHp = 26f, baseWeightKg = 76f,
+            tagline = "Tanpa surat! Galak banget 0–100m, minus top speed mentok & boros parah.",
+            palette = listOf(BikeColorOption("Kuning Thailand", 0xFFEAB308, 0xFF111827), BikeColorOption("Biru Candy", 0xFF0284C7, 0xFFFDE047)),
+            isSmuggled = true, isBlackMarketOnly = true, classTierOverride = BikeClassTier.SMALL,
+            specialNote = "TANPA SURAT • Rawan razia, galak 0-100m",
+        ),
+        BikeDefinition(
+            id = "smuggle_rx_king", name = "RX King Gelap", shortName = "RX King Gelap", shortSwapCode = "RXG",
+            stockBoreMm = 62.0f, strokeMm = 50.0f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = false, isTwoStroke = true,
+            price = 14800, bodyStyle = BikeBodyStyle.RX_KING, wheelStyle = WheelStyle.SPOKE,
+            baseTopSpeedKmh = 156f, baseAccel = 2.38f, basePowerHp = 31f, baseWeightKg = 92f,
+            tagline = "2-tak porting gelap knalpot kolong! Asap tebal, paling berisik, gampang wheelie.",
+            palette = listOf(BikeColorOption("Hitam Bandit", 0xFF111827, 0xFFEF4444), BikeColorOption("Hijau Botol", 0xFF065F46, 0xFFFDE047)),
+            isSmuggled = true, isBlackMarketOnly = true, classTierOverride = BikeClassTier.SMALL,
+            specialNote = "TANPA SURAT • Polisi paling gampang dengar!",
+        ),
+        BikeDefinition(
+            id = "smuggle_satria_fu", name = "Satria FU Selundupan", shortName = "FU Selundupan", shortSwapCode = "FUS",
+            stockBoreMm = 66.0f, strokeMm = 48.8f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = false,
+            price = 13500, bodyStyle = BikeBodyStyle.SATRIA_FU, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 166f, baseAccel = 2.24f, basePowerHp = 30f, baseWeightKg = 94f,
+            tagline = "RPM atas teriak gila! Bawah loyo, cocok buat turun gigi + GEBER. Raka benci!",
+            palette = listOf(BikeColorOption("Biru Gelap", 0xFF1E3A8A, 0xFF00E5FF), BikeColorOption("Hitam Ungu", 0xFF181C26, 0xFFA855F7)),
+            isSmuggled = true, isBlackMarketOnly = true, classTierOverride = BikeClassTier.SMALL, maxRpmOverride = 15500,
+            specialNote = "TANPA SURAT • Raka benci, Joki Permanen suka!",
+        ),
+        BikeDefinition(
+            id = "smuggle_sport_250", name = "Sport 250 Tanpa Surat", shortName = "Sport 250 Gelap", shortSwapCode = "S25G",
+            stockBoreMm = 62.0f, strokeMm = 41.2f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 34000, bodyStyle = BikeBodyStyle.BIG_SPORT, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 192f, baseAccel = 2.26f, basePowerHp = 44f, baseWeightKg = 149f,
+            tagline = "250cc selundupan tanpa limiter! Murah tapi dilarang ikut turnamen resmi 250.",
+            palette = listOf(BikeColorOption("Hitam Polos", 0xFF111827, 0xFF94A3B8), BikeColorOption("Merah Gelap", 0xFF7F1D1D, 0xFFEF4444)),
+            isSmuggled = true, isBlackMarketOnly = true, classTierOverride = BikeClassTier.CC_250, requiredLicenseTier = 0, maxRpmOverride = 14600,
+            specialNote = "TANPA SURAT • Dilarang turnamen resmi 250!",
+        ),
+        BikeDefinition(
+            id = "smuggle_superbike_1000", name = "Superbike 1000 Gelap", shortName = "SBK 1000 Gelap", shortSwapCode = "SBKG",
+            stockBoreMm = 81.0f, strokeMm = 48.5f, transmission = TransmissionType.MANUAL_KOPLING, isInjection = true,
+            price = 265000, bodyStyle = BikeBodyStyle.BIG_SUPERBIKE, wheelStyle = WheelStyle.CAST_SPORT,
+            baseTopSpeedKmh = 328f, baseAccel = 3.82f, basePowerHp = 228f, baseWeightKg = 178f,
+            tagline = "Stok 1! Tanpa limiter pabrik, rebutan sama Koh Anton! Cuma joki permanen yang berani.",
+            palette = listOf(BikeColorOption("Stealth Carbon", 0xFF090D16, 0xFFEF4444), BikeColorOption("Phantom Purple", 0xFF3B0764, 0xFF00E5FF)),
+            isSmuggled = true, isBlackMarketOnly = true, classTierOverride = BikeClassTier.CC_1000, requiredLicenseTier = 0, maxRpmOverride = 16000,
+            specialNote = "TANPA SURAT • Stok 1 • Raka nolak mentah!",
+        ),
     )
 
     val purchasableOrStandardBikes: List<BikeDefinition>
-        get() = allBikes.filter { !it.isTournamentReward }
+        get() = allBikes.filter { !it.isTournamentReward && !it.isBlackMarketOnly }
+
+    val blackMarketBikes: List<BikeDefinition>
+        get() = allBikes.filter { it.isBlackMarketOnly }
+
+    val bigBikes: List<BikeDefinition>
+        get() = allBikes.filter { it.isBigBike && !it.isBlackMarketOnly }
+
+    fun isSmuggledFamily(bikeId: String): Boolean =
+        bikeId == "sleep_beat_200" || byId(bikeId).isSmuggled
 
     val streetBikes: List<BikeDefinition>
-        get() = allBikes.filter { !it.isSleepEngine }
+        get() = allBikes.filter { !it.isSleepEngine && !it.isBigBike && !it.isBlackMarketOnly }
 
     val sleepEngineBikes: List<BikeDefinition>
         get() = allBikes.filter { it.isSleepEngine }
@@ -1082,13 +1299,17 @@ object BikeCatalog {
         frameMod: BikeFrameMod = BikeFrameMod.STOCK,
         ecuEval: EcuMapEval? = null,
         hasPillionPassenger: Boolean = false,
+        blackMarketItems: List<BlackMarketItemDef> = emptyList(),
+        bigBikePartLevels: Map<String, Int> = emptyMap(),
     ): ComputedBikeStats {
         val engBike = swappedEngineBike ?: bike
         val spec = upgrades.engineSpec
         val effectiveCc = upgrades.effectiveCc(engBike)
         val effectiveBore = upgrades.effectiveBoreMm(engBike)
         val rareRpmBonus = rareParts.sumOf { it.rpmBonus }
-        val unlockedRpm = upgrades.rpmLimit() + rareRpmBonus
+        val baseOverrideRpm = engBike.maxRpmOverride ?: upgrades.rpmLimit()
+        val hasNoLimiter = blackMarketItems.any { it.id == "bm_cdi" }
+        val unlockedRpm = max(upgrades.rpmLimit(), baseOverrideRpm) + rareRpmBonus + (if (hasNoLimiter) 1500 else 0)
         val effectiveRpm = tuning.targetRpmLimit.coerceIn(9000, unlockedRpm)
         val ecuExtraLevels = ((effectiveRpm - 9000) / 1000f).coerceAtLeast(0f)
 
@@ -1191,15 +1412,37 @@ object BikeCatalog {
         topSpeed *= fuel.topSpeedMult * (0.86f + 0.14f * condition.statMult) * (0.93f + 0.07f * oilPowerMult)
         shiftWindowBonus += (jockey?.greenZoneBonus ?: 0f)
 
-        val maxAllowedSpeed = engBike.baseTopSpeedKmh + (if (engBike.isSleepEngine) 105f else 92f)
+        // Black market items (30 distinct items!)
+        var bmHeatMult = 1.0f
+        blackMarketItems.forEach { bm ->
+            topSpeed += bm.speedBonusKmh
+            accel += bm.accelBonus
+            power += bm.powerBonusHp
+            gripBonus += bm.gripBonus
+            bmHeatMult *= bm.heatMult
+        }
+        // Exclusive Big-Bike Parts (separated from small-bike parts)
+        if (bike.isBigBike) {
+            BigBikePartType.entries.forEach { bp ->
+                val lvl = (bigBikePartLevels[bp.key] ?: 0).coerceIn(0, 3)
+                if (lvl > 0) {
+                    topSpeed += bp.speedPerLvl * lvl
+                    accel += bp.accelPerLvl * lvl
+                    power += bp.powerPerLvl * lvl
+                    heatProtection += bp.heatProtPerLvl * lvl
+                }
+            }
+        }
+
+        val maxAllowedSpeed = engBike.baseTopSpeedKmh + (if (engBike.isBigBike) 72f else if (engBike.isSleepEngine) 105f else 92f)
         topSpeed = topSpeed.coerceIn(82f, maxAllowedSpeed * fuel.topSpeedMult)
         accel = accel.coerceAtLeast(0.72f)
-        heatProtection = heatProtection.coerceIn(0f, 1.45f)
+        heatProtection = heatProtection.coerceIn(0f, 1.85f)
 
         // Extra heat from high RPM (> 11.5k), racing fuel, Kering AFR, bad oil & sleep-engine
         val rpmHeat = ((effectiveRpm - 11500) / 3500f).coerceAtLeast(0f) * 0.28f
-        val sleepHeat = if (engBike.isSleepEngine) 0.34f else 0f
-        val totalHeatLoad = (spec.heatLoad + rpmHeat + sleepHeat) * fuel.heatMult * carbEval.heatMult * oilHeatMult * ecuHeat
+        val sleepHeat = if (engBike.isSleepEngine) 0.34f else if (engBike.isBigBike) 0.26f else 0f
+        val totalHeatLoad = (spec.heatLoad + rpmHeat + sleepHeat) * fuel.heatMult * carbEval.heatMult * oilHeatMult * ecuHeat * bmHeatMult
         val heatMargin = heatProtection - totalHeatLoad
         val heatRiskLabel = when {
             totalHeatLoad <= 0.14f -> "Sangat Aman"

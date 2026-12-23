@@ -180,7 +180,7 @@ enum class RookieStage(val step: Int, val label: String) {
 
 data class RookieState(
     val active: Boolean = true,
-    val name: String = "Rafa Kecil",
+    val name: String = "Raka",
     val trait: String = "Gugup di start tapi tekun belajar",
     val bikeId: String = "vega_r",
     val dreamBikeId: String = "satria_fu",
@@ -274,12 +274,12 @@ data class MechanicDuelState(
 // ─────────────────────────────────────────────────────────────────────────────
 // 8. DUEL JOKI PERMANEN (1v1 jockey vs jockey with live instructions!)
 // ─────────────────────────────────────────────────────────────────────────────
-enum class JockeyInstruction(val key: String, val label: String, val shortLabel: String) {
-    GEBER_AWAL("push_early", "Geber dari awal!", "GEBER AWAL"),
-    SIMPAN_TENAGA("save_late", "Simpan tenaga buat akhir", "SIMPAN"),
-    JANGAN_WHEELIE("no_wheelie", "Jangan wheelie dulu!", "STABIL"),
-    PEPET_LAWAN("press_rival", "Pepet terus lawan!", "PEPET"),
-    MAIN_AMAN("play_safe", "Main aman jaga suhu", "AMAN"),
+enum class JockeyInstruction(val key: String, val label: String, val shortLabel: String, val helpText: String) {
+    FOKUS("fokus", "Fokus Gaspol!", "FOKUS", "Top speed maksimal (+9%). Minus: start biasa, cepat panas & rawan senggolan."),
+    GEBER("geber", "Geber Tahan RPM!", "GEBER", "Akselerasi nyentak (+11% setelah turun gigi/start). Minus: boros, cepat panas & rawan spin."),
+    TAHAN("tahan", "Tahan Wheelie!", "TAHAN", "Ban depan napak & stabil saat NOS/top speed. Minus: akselerasi turun tipis."),
+    AMAN("aman", "Main Aman Adem!", "AMAN", "Mesin jauh lebih adem (-34% panas) & paling sering diturutin. Minus: tenaga turun dikit."),
+    MOMENTUM("momentum", "Tarik Momentum!", "MOMENTUM", "Spesial 2× per balap (start & slipstream/nyalip). Pas momennya: +10% selama 3 detik!"),
 }
 
 enum class NpcJockeyPersonality(val key: String, val label: String) {
