@@ -15,8 +15,11 @@ import com.example.game.RacePhase
 import com.example.ui.AppScreen
 import com.example.ui.GameViewModel
 import com.example.ui.screens.CareerScreen
+import com.example.ui.screens.DealerScreen
 import com.example.ui.screens.GarageScreen
+import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.PhotoModeScreen
+import com.example.ui.screens.PlayHubScreen
 import com.example.ui.screens.RaceScreen
 import com.example.ui.screens.TeamAndMissionsScreen
 import com.example.ui.screens.TournamentScreen
@@ -38,8 +41,53 @@ class MainActivity : ComponentActivity() {
                 val raceSnapshot by viewModel.raceSnapshot.collectAsStateWithLifecycle()
 
                 when (uiState.screen) {
+                    AppScreen.MAIN_MENU -> MainMenuScreen(
+                        state = uiState,
+                        onPlay = viewModel::openPlayHub,
+                        onGarage = viewModel::openGarage,
+                        onWorkshop = { viewModel.openWorkshop(uiState.browsingBikeIndex) },
+                        onDealer = viewModel::openDealer,
+                        onToggleMute = viewModel::toggleMute,
+                        onOpenTeam = viewModel::openTeam,
+                        onDismissNotice = viewModel::clearNotice,
+                    )
+
+                    AppScreen.PLAY -> PlayHubScreen(
+                        state = uiState,
+                        onBack = viewModel::openMainMenu,
+                        onToggleMute = viewModel::toggleMute,
+                        onSelectDistance = viewModel::selectDistance,
+                        onSelectVenue = viewModel::selectTrackVenue,
+                        onStartMode = { mode -> viewModel.startNewRace(mode = mode) },
+                        onStartStoryRival = viewModel::startStoryRival,
+                        onStartTeam2v2 = viewModel::startTeam2v2,
+                        onOpenCareer = viewModel::openCareer,
+                        onOpenTournament = viewModel::openTournament,
+                        onOpenTeam = viewModel::openTeam,
+                        onSetJockeyMode = viewModel::setJockeyControlMode,
+                        onSelectRentalJockey = viewModel::selectRentalJockey,
+                        onRecruitPermJockey = viewModel::recruitPermanentJockey,
+                        onFirePermJockey = viewModel::firePermanentJockey,
+                        onDismissNotice = viewModel::clearNotice,
+                    )
+
+                    AppScreen.DEALER -> DealerScreen(
+                        state = uiState,
+                        onBack = viewModel::openMainMenu,
+                        onToggleMute = viewModel::toggleMute,
+                        onBuyNewBike = { idx ->
+                            viewModel.setBrowsingBikeIndex(idx)
+                            viewModel.buyOrEquipBrowsingBike()
+                        },
+                        onBuyUsedBike = viewModel::buyUsedBike,
+                        onSellBike = viewModel::sellOwnedBike,
+                        onRefreshUsed = viewModel::refreshUsedMarket,
+                        onDismissNotice = viewModel::clearNotice,
+                    )
+
                     AppScreen.GARAGE -> GarageScreen(
                         uiState = uiState,
+                        onBack = viewModel::openMainMenu,
                         onBikePageChanged = viewModel::setBrowsingBikeIndex,
                         onSelectColor = viewModel::selectBikeColor,
                         onSelectDistance = viewModel::selectDistance,
@@ -47,20 +95,15 @@ class MainActivity : ComponentActivity() {
                         onRedeemCode = viewModel::redeemSecretCode,
                         onBuyOrEquip = viewModel::buyOrEquipBrowsingBike,
                         onOpenWorkshop = viewModel::openWorkshop,
-                        onOpenCareer = viewModel::openCareer,
-                        onOpenTournament = viewModel::openTournament,
-                        onOpenMarket = viewModel::openMarket,
-                        onOpenTeam = viewModel::openTeam,
+                        onOpenDealer = viewModel::openDealer,
                         onOpenPhotoMode = viewModel::openPhotoMode,
-                        onStartTeam2v2 = viewModel::startTeam2v2,
-                        onStartRace = { mode -> viewModel.startNewRace(mode = mode) },
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
                     )
 
                     AppScreen.WORKSHOP -> WorkshopScreen(
                         uiState = uiState,
-                        onBack = viewModel::goBackToGarage,
+                        onBack = viewModel::openMainMenu,
                         onUpgradeEngineSpec = viewModel::upgradeEngineSpec,
                         onUpgradePart = viewModel::upgradePart,
                         onUpdateTuning = viewModel::updateBikeTuning,
@@ -72,6 +115,15 @@ class MainActivity : ComponentActivity() {
                         onSelectFuel = viewModel::selectFuel,
                         onBuyFuelPack = viewModel::buyFuelPack,
                         onRepairCondition = viewModel::repairBikeCondition,
+                        onApplyCustomPaint = viewModel::applyCustomPaint,
+                        onApplyCustomRimColor = viewModel::applyCustomRimColor,
+                        onApplyRimStyle = viewModel::applyRimStyle,
+                        onApplyTireWidthStyle = viewModel::applyTireWidthStyle,
+                        onSelectExhaustBrand = viewModel::selectOrBuyExhaustBrand,
+                        onOilService = viewModel::performOilAndService,
+                        onToggleRarePart = viewModel::toggleEquipRarePart,
+                        onTrainPermJockey = viewModel::trainPermanentJockey,
+                        onFirePermJockey = viewModel::firePermanentJockey,
                         onStartRace = { viewModel.startNewRace(forBikeId = uiState.browsingBike.id) },
                         onToggleMute = viewModel::toggleMute,
                         onClearNotice = viewModel::clearNotice,
@@ -79,20 +131,20 @@ class MainActivity : ComponentActivity() {
 
                     AppScreen.CAREER -> CareerScreen(
                         uiState = uiState,
-                        onBack = viewModel::goBackToGarage,
+                        onBack = viewModel::openPlayHub,
                         onStartStage = viewModel::startCareerStage,
                     )
 
                     AppScreen.TOURNAMENT -> TournamentScreen(
                         uiState = uiState,
-                        onBack = viewModel::goBackToGarage,
+                        onBack = viewModel::openPlayHub,
                         onPlayMatch = viewModel::startTournamentMatch,
                         onNewTournament = viewModel::resetTournament,
                     )
 
                     AppScreen.MARKET -> UsedMarketScreen(
                         uiState = uiState,
-                        onBack = viewModel::goBackToGarage,
+                        onBack = viewModel::openMainMenu,
                         onBuyListing = viewModel::buyUsedBike,
                         onSellBike = viewModel::sellOwnedBike,
                         onRefreshMarket = viewModel::refreshUsedMarket,
@@ -101,7 +153,7 @@ class MainActivity : ComponentActivity() {
 
                     AppScreen.TEAM -> TeamAndMissionsScreen(
                         uiState = uiState,
-                        onBack = viewModel::goBackToGarage,
+                        onBack = viewModel::openPlayHub,
                         onSetTeamName = viewModel::setTeamName,
                         onSelectMechanic = viewModel::hireOrSelectMechanic,
                         onSelectJockey = viewModel::hireOrSelectJockey,
@@ -125,15 +177,20 @@ class MainActivity : ComponentActivity() {
                             raceSnapshot.playerBike.id,
                             raceSnapshot.distance,
                         ),
+                        canPinkSlip = uiState.progress.ownedBikeIds.size > 1,
                         onScreenActiveChanged = viewModel::onRaceScreenActive,
                         onStepFrame = viewModel::stepRaceFrame,
                         onSelectDistance = viewModel::selectDistance,
+                        onSelectVenue = viewModel::selectTrackVenue,
                         onSelectWeather = viewModel::selectWeather,
                         onSelectBet = viewModel::setRaceBet,
+                        onSelectPinkSlip = viewModel::setPinkSlipBet,
                         onBeginCountdown = viewModel::beginCountdown,
                         onGasHeldChanged = viewModel::setGasHeld,
                         onGeberHeldChanged = viewModel::setGeberHeld,
                         onClutchHeldChanged = viewModel::setClutchHeld,
+                        onWheelieHeldChanged = viewModel::setWheelieHeld,
+                        onTapPoliceEscape = viewModel::tapPoliceEscape,
                         onShiftGear = viewModel::shiftGear,
                         onActivateNitro = viewModel::activateNitro,
                         onTriggerPoliceChase = viewModel::triggerPoliceChaseIfPending,
@@ -143,7 +200,10 @@ class MainActivity : ComponentActivity() {
                         onToggleReplayPause = viewModel::toggleReplayPause,
                         onCloseReplay = viewModel::closeReplay,
                         onRaceAgain = viewModel::raceAgainFromCurrentSnapshot,
-                        onBackToGarage = viewModel::goBackToGarage,
+                        onBackToGarage = {
+                            viewModel.onRaceScreenActive(false)
+                            viewModel.openPlayHub()
+                        },
                         onToggleMute = viewModel::toggleMute,
                     )
                 }

@@ -1,13 +1,15 @@
 package com.example.data
 
 enum class RaceMode(val key: String, val label: String, val allowPoliceChase: Boolean) {
-    QUICK_RACE("quick", "Balap Jalanan", allowPoliceChase = true),
+    QUICK_RACE("quick", "Balap Liar", allowPoliceChase = true),
     OFFICIAL_DRAG("official", "Drag Resmi", allowPoliceChase = false),
     CAREER("career", "Karir / Cerita", allowPoliceChase = true),
     TOURNAMENT("tournament", "Turnamen 16", allowPoliceChase = false),
     GHOST("ghost", "Lawan Ghost", allowPoliceChase = false),
     FFA_CLASS("ffa", "Kelas FFA", allowPoliceChase = false),
-    TEAM_2V2("team_2v2", "Balap Tim 2v2", allowPoliceChase = false),
+    STORY_RIVAL("rival", "Rival Tetap", allowPoliceChase = false),
+    TEAM_2V2("team_2v2", "2v2 4 Motor Bareng", allowPoliceChase = false),
+    TEAM_2V2_RELAY("team_relay", "2v2 Gantian", allowPoliceChase = false),
 }
 
 data class TeamRaceLegSummary(
@@ -24,14 +26,19 @@ data class TeamMatchState(
     val teammateName: String,
     val teammateBikeId: String,
     val enemy1Name: String,
+    val enemy1BikeId: String = "vario_gen2",
     val enemy2Name: String,
     val enemy2BikeId: String,
+    val format: Team2v2Format = Team2v2Format.FOUR_PACK,
     val currentRaceIndex: Int = 0, // 0 = Race 1, 1 = Race 2
     val playerTeamScore: Int = 0,
     val enemyTeamScore: Int = 0,
     val legs: List<TeamRaceLegSummary> = emptyList(),
+    val race1PlayerTime: Float = 0f,
+    val race1Enemy1Time: Float = 0f,
 ) {
-    val isSeriesFinished: Boolean get() = legs.size >= 2
+    val isSeriesFinished: Boolean
+        get() = if (format == Team2v2Format.FOUR_PACK) legs.isNotEmpty() else legs.size >= 2
     val playerTeamWon: Boolean get() = playerTeamScore >= enemyTeamScore
 }
 

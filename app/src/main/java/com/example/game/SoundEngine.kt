@@ -34,6 +34,8 @@ class SoundEngine {
     @Volatile private var targetIsSleepEngine: Boolean = false
     @Volatile private var targetEngineCc: Int = 110
     @Volatile private var targetExhaustLevel: Int = 1
+    @Volatile private var targetExhaustBassFactor: Float = 1.0f
+    @Volatile private var targetExhaustRaspFactor: Float = 0.8f
 
     private val engineRunning = AtomicBoolean(false)
     private var engineThread: Thread? = null
@@ -55,6 +57,7 @@ class SoundEngine {
     private val upgradeChime: ShortArray by lazy { generateArpeggio(doubleArrayOf(587.33, 880.0), 0.24) }
     private val engineBoom: ShortArray by lazy { generateWhoosh(0.75, 0.68) }
     private val sirenWoop: ShortArray by lazy { generateSiren(0.65, 0.42) }
+    private val crowdCheer: ShortArray by lazy { generateWhoosh(0.85, 0.34) }
 
     fun startEngineLoop() {
         if (engineRunning.getAndSet(true)) return
@@ -106,12 +109,14 @@ class SoundEngine {
                     val sleepBike = targetIsSleepEngine
                     val cc = targetEngineCc.coerceIn(100, 380).toDouble()
                     val exhaustLvl = targetExhaustLevel.coerceIn(1, 5)
+                    val exhaustBass = targetExhaustBassFactor.coerceIn(0.65f, 1.5f).toDouble()
+                    val exhaustRasp = targetExhaustRaspFactor.coerceIn(0.65f, 1.5f).toDouble()
 
                     // Big CC drops pitch deeper and adds bass + roughness + loudness!
                     val ccNorm = ((cc - 110.0) / 210.0).coerceIn(0.0, 1.0)
-                    val bassScale = 1.0 - ccNorm * 0.34
-                    val roughness = 0.12 + ccNorm * 0.42 + (if (sleepBike) 0.32 else 0.0) + (exhaustLvl - 1) * 0.06
-                    val loudnessBoost = 0.86 + ccNorm * 0.32 + (exhaustLvl - 1) * 0.065 + (if (sleepBike) 0.18 else 0.0)
+                    val bassScale = (1.0 - ccNorm * 0.34) * (1.0 - (exhaustBass - 1.0) * 0.14)
+                    val roughness = (0.12 + ccNorm * 0.42 + (if (sleepBike) 0.32 else 0.0) + (exhaustLvl - 1) * 0.06) * exhaustRasp
+                    val loudnessBoost = 0.86 + ccNorm * 0.32 + (exhaustLvl - 1) * 0.065 + (if (sleepBike) 0.18 else 0.0) + (exhaustBass - 1.0) * 0.06
 
                     for (i in 0 until chunkSize) {
                         smoothedRpm += (goalRpm - smoothedRpm) * 0.0028
@@ -156,10 +161,10 @@ class SoundEngine {
                         if (subPhase >= 1.0) subPhase -= 1.0
 
                         val pRad = phase * 2.0 * PI
-                        val subBass = sin(pRad * 0.5) * (0.28 * ccNorm + (if (sleepBike) 0.26 else 0.0))
+                        val subBass = sin(pRad * 0.5) * (0.28 * ccNorm + (if (sleepBike) 0.26 else 0.0) + (exhaustBass - 0.9).coerceAtLeast(0.0) * 0.32)
                         val fundamental = sin(pRad)
                         val harmonic2 = sin(pRad * 2.0) * (if (twoStroke) 0.56 else 0.42 + ccNorm * 0.12)
-                        val harmonic3 = sin(pRad * 3.0) * (if (twoStroke) 0.42 else if (gasOn) 0.26 else 0.10)
+                        val harmonic3 = sin(pRad * 3.0) * (if (twoStroke) 0.42 * exhaustRasp else if (gasOn) 0.26 * exhaustRasp else 0.10)
                         val saw = (phase * 2.0 - 1.0) * (if (gasOn) 0.36 + roughness * 0.26 else 0.18)
 
                         noiseSeed = (noiseSeed * 1103515245L + 12345L) and 0x7fffffffL
@@ -204,6 +209,8 @@ class SoundEngine {
         isSleepEngine: Boolean = false,
         engineCc: Int = 110,
         exhaustLevel: Int = 1,
+        exhaustBassFactor: Float = 1.0f,
+        exhaustRaspFactor: Float = 0.8f,
         active: Boolean,
     ) {
         targetRpm = rpmNormalized
@@ -214,6 +221,8 @@ class SoundEngine {
         targetIsSleepEngine = isSleepEngine
         targetEngineCc = engineCc
         targetExhaustLevel = exhaustLevel
+        targetExhaustBassFactor = exhaustBassFactor
+        targetExhaustRaspFactor = exhaustRaspFactor
         targetEngineVolume = if (active && !isMuted) {
             when {
                 nitroActive -> 1.0f
@@ -244,6 +253,7 @@ class SoundEngine {
     fun playUpgrade() = playAsync(upgradeChime)
     fun playEngineBoom() = playAsync(engineBoom)
     fun playSiren() = playAsync(sirenWoop)
+    fun playCrowdCheer() = playAsync(crowdCheer)
 
     private fun playAsync(pcm: ShortArray) {
         if (isMuted) return

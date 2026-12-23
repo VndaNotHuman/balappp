@@ -5,16 +5,22 @@ import com.example.data.BikeCondition
 import com.example.data.BikeDefinition
 import com.example.data.BikeUpgradeState
 import com.example.data.BikeVisualUpgrades
+import com.example.data.CarbEvalResult
 import com.example.data.CareerStage
 import com.example.data.ComputedBikeStats
+import com.example.data.ExhaustBrand
 import com.example.data.FuelType
 import com.example.data.GhostRecording
+import com.example.data.JockeyControlMode
 import com.example.data.JockeyProfile
 import com.example.data.RaceDistance
 import com.example.data.RaceMode
+import com.example.data.RentalJockeyDef
 import com.example.data.RivalStyle
+import com.example.data.StoryRivalDef
 import com.example.data.TeamMatchState
 import com.example.data.TireCompound
+import com.example.data.TrackVenue
 import com.example.data.WeatherCondition
 
 enum class RacePhase {
@@ -28,8 +34,18 @@ enum class RacePhase {
     REPLAY,
     FALSE_START,
     ENGINE_BLOWN,
+    FLIPPED_CRASH,
     FINISHED,
 }
+
+data class ExtraRacerRenderState(
+    val id: String,
+    val label: String,
+    val isTeammate: Boolean,
+    val setup: OpponentSetup,
+    val state: RacerState = RacerState(),
+    val laneFraction: Float = 0.62f,
+)
 
 data class ReplayFrame(
     val t: Float,
@@ -110,6 +126,8 @@ data class PoliceChaseState(
     val escaped: Boolean? = null,
     val coinsDelta: Int = 0,
     val hitFlashTimer: Float = 0f,
+    val raidCancelsRace: Boolean = false,
+    val escapeTapProgress: Float = 0.35f,
 )
 
 data class OpponentSetup(
@@ -168,8 +186,10 @@ data class RaceResult(
     val won: Boolean,
     val falseStart: Boolean,
     val engineBlown: Boolean = false,
+    val flippedCrash: Boolean = false,
     val opponentFalseStarted: Boolean = false,
     val distance: RaceDistance,
+    val venue: TrackVenue = TrackVenue.JALAN_TOL,
     val weather: WeatherCondition = WeatherCondition.CLEAR,
     val playerTimeSec: Float,
     val opponentTimeSec: Float,
@@ -179,11 +199,20 @@ data class RaceResult(
     val racePrizeCoins: Int,
     val betCoins: Int,
     val betPayoutDelta: Int,
+    val wheelieBonusCoins: Int = 0,
     val coinsCreditedAtFinish: Int,
     val isNewBestTime: Boolean,
     val careerStageId: String? = null,
     val tournamentRoundIndex: Int? = null,
+    val storyRivalId: String? = null,
     val policeTriggeredAfterFinish: Boolean = false,
+    val raidCaught: Boolean = false,
+    val pinkSlipBet: Boolean = false,
+    val pinkSlipWonBikeId: String? = null,
+    val pinkSlipLostBikeId: String? = null,
+    val rarePartAwardedId: String? = null,
+    val jockeySalaryPaid: Int = 0,
+    val usedJockeyMode: JockeyControlMode = JockeyControlMode.SELF,
     val teamMatchState: TeamMatchState? = null,
     val hasReplay: Boolean = false,
     val replayAutoSlow: Boolean = false,
@@ -192,14 +221,27 @@ data class RaceResult(
 data class RaceSnapshot(
     val mode: RaceMode = RaceMode.QUICK_RACE,
     val distance: RaceDistance = RaceDistance.M201,
+    val trackVenue: TrackVenue = TrackVenue.JALAN_TOL,
     val weather: WeatherCondition = WeatherCondition.CLEAR,
     val playerTire: TireCompound = TireCompound.DRY,
     val fuelType: FuelType = FuelType.BENSIN,
+    val exhaustBrand: ExhaustBrand = ExhaustBrand.STANDAR,
+    val carbEval: CarbEvalResult? = null,
+    val oilPercent: Int = 100,
     val playerCondition: BikeCondition = BikeCondition.SEHAT,
     val playerTeamName: String = "",
     val swappedEngineBike: BikeDefinition? = null,
     val activeJockey: JockeyProfile? = null,
+    val jockeyControlMode: JockeyControlMode = JockeyControlMode.SELF,
+    val activeRentalJockey: RentalJockeyDef? = null,
+    val activePermanentJockey: com.example.data.ActivePermanentJockey? = null,
+    val isAiDrivingPlayerBike: Boolean = false,
+    val activeDriverLabel: String = "Kamu",
+    val activeDriverQuote: String? = null,
     val teamMatchState: TeamMatchState? = null,
+    val extraRacers: List<ExtraRacerRenderState> = emptyList(),
+    val storyRival: StoryRivalDef? = null,
+    val pinkSlipBet: Boolean = false,
     val phase: RacePhase = RacePhase.INTRO,
     val countdownTimer: Float = 0f,
     val raceTimeSec: Float = 0f,
@@ -221,6 +263,14 @@ data class RaceSnapshot(
     val isGasHeld: Boolean = false,
     val isGeberHeld: Boolean = false,
     val isClutchHeld: Boolean = false,
+    val isWheelieHeld: Boolean = false,
+    val wheelieHoldAccumSec: Float = 0f,
+    val wheelieBonusCoins: Int = 0,
+    val wheelieStyleText: String? = null,
+    val wheelieFlipped: Boolean = false,
+    val crowdCheerIntensity: Float = 0f,
+    val crowdCheerText: String? = null,
+    val launchControlResult: String? = null,
     val screenShake: Float = 0f,
     val cameraDistanceM: Float = 0f,
     val feedback: RaceFeedback? = null,

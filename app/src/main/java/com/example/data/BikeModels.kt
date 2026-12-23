@@ -209,6 +209,10 @@ data class BikeCustomization(
     val showMirrors: Boolean = true,
     val rimOverride: RimOverride = RimOverride.DEFAULT,
     val exhaustOverride: ExhaustModelOverride = ExhaustModelOverride.DEFAULT,
+    val customPaintHex: Long? = null,
+    val customRimColorHex: Long? = null,
+    val tireWidthStyle: TireWidthStyle = TireWidthStyle.NORMAL,
+    val exhaustBrand: ExhaustBrand = ExhaustBrand.STANDAR,
 )
 
 data class BikeTuning(
@@ -224,7 +228,12 @@ data class BikeTuning(
     val tirePsi: Int = 29,
     /** Custom RPM rev limiter cap (clamped to unlocked ECU/CDI limit up to 15.000 RPM) */
     val targetRpmLimit: Int = 15000,
+    /** Easy 1-slider carb / injection AFR setting: 0 = Kering, 50 = Pas (varies with CC/fuel), 100 = Basah */
+    val carbAfrSetting: Int = 50,
 ) {
+    val gearRatio: Float
+        get() = rearSprocket.coerceIn(34, 46).toFloat() / frontSprocket.coerceIn(13, 17).toFloat()
+
     companion object {
         val DEFAULT = BikeTuning()
     }
@@ -347,6 +356,8 @@ data class BikeVisualUpgrades(
     val tireLevel: Int = 1,
     val custom: BikeCustomization = BikeCustomization(),
     val teamNameSticker: String = "",
+    val riderHelmetHex: Long? = null,
+    val riderShirtHex: Long? = null,
 )
 
 data class BikeUpgradeState(
@@ -373,6 +384,8 @@ data class BikeUpgradeState(
         bike: BikeDefinition,
         custom: BikeCustomization = BikeCustomization(),
         teamNameSticker: String = "",
+        riderHelmetHex: Long? = null,
+        riderShirtHex: Long? = null,
     ): BikeVisualUpgrades {
         val rimPart = if (bike.transmission.isManual) UpgradePart.GEAR_SET else UpgradePart.CVT
         return BikeVisualUpgrades(
@@ -381,6 +394,8 @@ data class BikeUpgradeState(
             tireLevel = levelOf(UpgradePart.BAN),
             custom = custom,
             teamNameSticker = teamNameSticker,
+            riderHelmetHex = riderHelmetHex,
+            riderShirtHex = riderShirtHex,
         )
     }
 
@@ -1047,12 +1062,18 @@ object BikeCatalog {
         condition: BikeCondition = BikeCondition.SEHAT,
         jockey: JockeyProfile? = null,
         mechanicHeatReduction: Float = 0f,
+        oilPercent: Int = 100,
+        exhaustBrand: ExhaustBrand = ExhaustBrand.STANDAR,
+        rareParts: List<RarePartDef> = emptyList(),
+        jockeyWeightOverrideKg: Int? = null,
+        tireWidthStyle: TireWidthStyle = TireWidthStyle.NORMAL,
     ): ComputedBikeStats {
         val engBike = swappedEngineBike ?: bike
         val spec = upgrades.engineSpec
         val effectiveCc = upgrades.effectiveCc(engBike)
         val effectiveBore = upgrades.effectiveBoreMm(engBike)
-        val unlockedRpm = upgrades.rpmLimit()
+        val rareRpmBonus = rareParts.sumOf { it.rpmBonus }
+        val unlockedRpm = upgrades.rpmLimit() + rareRpmBonus
         val effectiveRpm = tuning.targetRpmLimit.coerceIn(9000, unlockedRpm)
         val ecuExtraLevels = ((effectiveRpm - 9000) / 1000f).coerceAtLeast(0f)
 
@@ -1077,6 +1098,26 @@ object BikeCatalog {
             }
         }
 
+        // Branded aftermarket exhaust bonus
+        topSpeed += exhaustBrand.topSpeedBonusKmh
+        accel *= (1f + exhaustBrand.lowRpmBonus * 0.55f + exhaustBrand.highRpmBonus * 0.35f)
+        power *= (1f + (exhaustBrand.lowRpmBonus + exhaustBrand.highRpmBonus) * 0.28f)
+
+        // Rare parts bonus (not sold in shop!)
+        rareParts.forEach { rp ->
+            topSpeed += rp.speedBonusKmh
+            accel += rp.accelBonus
+            power += rp.powerBonusHp
+            heatProtection += rp.heatProtection
+        }
+
+        // Ban Cacing (skinny drag tire = lighter rolling drag, slight grip tradeoff)
+        if (tireWidthStyle == TireWidthStyle.CACING) {
+            accel *= 1.045f
+            topSpeed += 2.2f
+            gripBonus -= 0.025f
+        }
+
         // Apply player's own workshop tuning!
         if (!engBike.transmission.isManual) {
             val rollerDelta = (11f - tuning.rollerWeightG.coerceIn(7f, 15f)) / 4f
@@ -1086,13 +1127,19 @@ object BikeCatalog {
             val springNorm = (tuning.cvtSpringRpm.coerceIn(1000, 2000) - 1200) / 800f
             accel *= (1f + springNorm * 0.07f)
             topSpeed -= springNorm * 2.0f
-        } else {
-            val front = tuning.frontSprocket.coerceIn(13, 17).toFloat()
-            val rear = tuning.rearSprocket.coerceIn(34, 46).toFloat()
-            val ratioDelta = ((rear / front) - 2.60f).coerceIn(-0.85f, 0.95f)
-            accel *= (1f + ratioDelta * 0.22f)
-            topSpeed -= ratioDelta * 11.5f
         }
+        // Front & Rear sprocket ratio (available & impactful on all tuned setups!)
+        val front = tuning.frontSprocket.coerceIn(13, 17).toFloat()
+        val rear = tuning.rearSprocket.coerceIn(34, 46).toFloat()
+        val ratioDelta = ((rear / front) - 2.60f).coerceIn(-0.85f, 0.95f)
+        val ratioScale = if (engBike.transmission.isManual) 1.0f else 0.45f
+        accel *= (1f + ratioDelta * 0.22f * ratioScale)
+        topSpeed -= ratioDelta * 12.5f * ratioScale
+
+        // Easy 1-slider Carb/Injection AFR tuning (Kering / Pas / Basah)
+        val carbEval = CarbFuelCalculator.evaluate(tuning.carbAfrSetting, spec.tier, effectiveCc, fuel)
+        power *= carbEval.powerMult
+        accel *= carbEval.accelMult
 
         // Tire PSI (22..36): lower = better launch grip, slight rolling resistance
         val psiDelta = (29 - tuning.tirePsi.coerceIn(22, 36)) / 7f
@@ -1104,24 +1151,35 @@ object BikeCatalog {
             accel *= 1.07f
         }
 
-        // Apply fuel, condition & jockey multipliers!
-        power *= fuel.powerMult * condition.statMult
-        accel *= fuel.accelMult * condition.statMult * (1f + (jockey?.accelBonus ?: 0f))
-        topSpeed *= fuel.topSpeedMult * (0.86f + 0.14f * condition.statMult)
+        // Jockey weight override bonus (lighter jockey = sharper accel!)
+        val effectiveJockeyAccelBonus = if (jockeyWeightOverrideKg != null) {
+            ((60 - jockeyWeightOverrideKg) / 15f) * 0.085f
+        } else {
+            jockey?.accelBonus ?: 0f
+        }
+
+        // Oil condition multiplier
+        val oilPowerMult = OilServiceHelper.powerMultFor(oilPercent)
+        val oilHeatMult = OilServiceHelper.heatMultFor(oilPercent)
+
+        // Apply fuel, condition, oil & jockey multipliers!
+        power *= fuel.powerMult * condition.statMult * oilPowerMult
+        accel *= fuel.accelMult * condition.statMult * oilPowerMult * (1f + effectiveJockeyAccelBonus)
+        topSpeed *= fuel.topSpeedMult * (0.86f + 0.14f * condition.statMult) * (0.93f + 0.07f * oilPowerMult)
         shiftWindowBonus += (jockey?.greenZoneBonus ?: 0f)
 
-        val maxAllowedSpeed = engBike.baseTopSpeedKmh + (if (engBike.isSleepEngine) 95f else 82f)
+        val maxAllowedSpeed = engBike.baseTopSpeedKmh + (if (engBike.isSleepEngine) 105f else 92f)
         topSpeed = topSpeed.coerceIn(82f, maxAllowedSpeed * fuel.topSpeedMult)
-        accel = accel.coerceAtLeast(0.75f)
-        heatProtection = heatProtection.coerceIn(0f, 1.35f)
+        accel = accel.coerceAtLeast(0.72f)
+        heatProtection = heatProtection.coerceIn(0f, 1.45f)
 
-        // Extra heat from high RPM (> 12k), racing fuel, and sleep-engine high compression
+        // Extra heat from high RPM (> 11.5k), racing fuel, Kering AFR, bad oil & sleep-engine
         val rpmHeat = ((effectiveRpm - 11500) / 3500f).coerceAtLeast(0f) * 0.28f
         val sleepHeat = if (engBike.isSleepEngine) 0.34f else 0f
-        val totalHeatLoad = (spec.heatLoad + rpmHeat + sleepHeat) * fuel.heatMult
+        val totalHeatLoad = (spec.heatLoad + rpmHeat + sleepHeat) * fuel.heatMult * carbEval.heatMult * oilHeatMult
         val heatMargin = heatProtection - totalHeatLoad
         val heatRiskLabel = when {
-            totalHeatLoad <= 0.12f -> "Sangat Aman"
+            totalHeatLoad <= 0.14f -> "Sangat Aman"
             heatMargin >= 0.05f -> "Aman"
             heatMargin >= -0.22f -> "Waspada"
             heatMargin >= -0.50f -> "Panas!"
@@ -1144,7 +1202,7 @@ object BikeCatalog {
             shiftWindowBonus = shiftWindowBonus,
             heatProtection = heatProtection,
             heatRiskLabel = heatRiskLabel,
-            estimated201mSec = est201.coerceIn(4.6f, 16.5f),
+            estimated201mSec = est201.coerceIn(4.4f, 16.8f),
         )
     }
 }

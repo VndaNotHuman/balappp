@@ -10,9 +10,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -61,6 +64,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -74,13 +80,19 @@ import com.example.R
 import com.example.data.BikeCatalog
 import com.example.data.BikeCustomization
 import com.example.data.BikeTuning
+import com.example.data.CarbFuelCalculator
 import com.example.data.DecalStyle
 import com.example.data.EngineSpec
+import com.example.data.ExhaustBrand
 import com.example.data.ExhaustModelOverride
 import com.example.data.FuelType
+import com.example.data.PaintAndRimCatalog
+import com.example.data.RarePartCatalog
 import com.example.data.RimOverride
 import com.example.data.SeatColorOption
+import com.example.data.SparkPlugStatus
 import com.example.data.TireCompound
+import com.example.data.TireWidthStyle
 import com.example.data.UpgradePart
 import com.example.ui.MainUiState
 import com.example.ui.formatCoins
@@ -112,6 +124,15 @@ fun WorkshopScreen(
     onSelectFuel: (String, FuelType) -> Unit,
     onBuyFuelPack: (FuelType) -> Unit,
     onRepairCondition: (String) -> Unit,
+    onApplyCustomPaint: (String, Long?) -> Unit,
+    onApplyCustomRimColor: (String, Long?) -> Unit,
+    onApplyRimStyle: (String, RimOverride) -> Unit,
+    onApplyTireWidthStyle: (String, TireWidthStyle) -> Unit,
+    onSelectExhaustBrand: (String, ExhaustBrand) -> Unit,
+    onOilService: (String) -> Unit,
+    onToggleRarePart: (String, String) -> Unit,
+    onTrainPermJockey: () -> Unit,
+    onFirePermJockey: () -> Unit,
     onStartRace: () -> Unit,
     onToggleMute: () -> Unit,
     onClearNotice: () -> Unit,
@@ -213,7 +234,7 @@ fun WorkshopScreen(
                                 bike = bike,
                                 colorOption = color,
                                 idlePhase = idlePhase,
-                                visualUpgrades = upgrades.visualUpgradesFor(bike, custom, teamNameSticker = uiState.progress.teamName),
+                                visualUpgrades = upgrades.visualUpgradesFor(bike, custom, teamNameSticker = ""),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(114.dp)
@@ -335,14 +356,20 @@ fun WorkshopScreen(
                             coins = uiState.progress.coins,
                             hasWetTire = hasWetTire,
                             equippedTire = equippedTire,
+                            unlockedRarePartIds = uiState.progress.unlockedRarePartIds,
+                            equippedRarePartIds = uiState.progress.equippedRarePartsByBike[bike.id].orEmpty(),
                             onUpgradeEngineSpec = { onUpgradeEngineSpec(bike.id) },
                             onUpgradePart = { onUpgradePart(bike.id, it) },
                             onSelectTire = { onSelectTireCompound(bike.id, it) },
+                            onToggleRarePart = { onToggleRarePart(bike.id, it) },
                             modifier = Modifier.weight(1f),
                         )
 
                         1 -> TuningTabContent(
                             bike = engBike,
+                            upgrades = upgrades,
+                            fuel = fuel,
+                            stats = stats,
                             tuning = tuning,
                             unlockedRpmLimit = stats.unlockedRpmLimit,
                             onChange = { onUpdateTuning(bike.id, it) },
@@ -374,12 +401,23 @@ fun WorkshopScreen(
                                 onSelectFuel = onSelectFuel,
                                 onBuyFuelPack = onBuyFuelPack,
                                 onRepairCondition = onRepairCondition,
+                                onOilService = onOilService,
+                                onTrainPermJockey = onTrainPermJockey,
+                                onFirePermJockey = onFirePermJockey,
                             )
                         }
 
                         else -> CustomTabContent(
+                            uiState = uiState,
+                            bikeId = bike.id,
                             custom = custom,
+                            ownedExhaustBrands = uiState.progress.ownedExhaustBrands,
                             onChange = { onUpdateCustom(bike.id, it) },
+                            onApplyCustomPaint = { onApplyCustomPaint(bike.id, it) },
+                            onApplyCustomRimColor = { onApplyCustomRimColor(bike.id, it) },
+                            onApplyRimStyle = { onApplyRimStyle(bike.id, it) },
+                            onApplyTireWidthStyle = { onApplyTireWidthStyle(bike.id, it) },
+                            onSelectExhaustBrand = { onSelectExhaustBrand(bike.id, it) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -415,9 +453,12 @@ private fun UpgradeTabContent(
     coins: Int,
     hasWetTire: Boolean,
     equippedTire: TireCompound,
+    unlockedRarePartIds: Set<String>,
+    equippedRarePartIds: Set<String>,
     onUpgradeEngineSpec: () -> Unit,
     onUpgradePart: (UpgradePart) -> Unit,
     onSelectTire: (TireCompound) -> Unit,
+    onToggleRarePart: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -594,18 +635,100 @@ private fun UpgradeTabContent(
                 }
             }
         }
+
+        // Rare Parts section (reward-only drops with gold LANGKA badge!)
+        item(key = "rare_parts_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("PART LANGKA (HADIAH)", fontSize = 10.sp, fontWeight = FontWeight.Black, color = CoinGold)
+                Text("${unlockedRarePartIds.size}/${RarePartCatalog.all.size} Terbuka", fontSize = 9.sp, color = TextSecondary)
+            }
+        }
+        items(RarePartCatalog.all, key = { it.id }) { rp ->
+            val unlocked = rp.id in unlockedRarePartIds
+            val equipped = rp.id in equippedRarePartIds
+            Surface(
+                color = if (equipped) Color(0xFF28200A) else NightSurface,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        if (equipped) CoinGold else if (unlocked) CoinGold.copy(alpha = 0.45f) else NightBorder,
+                        RoundedCornerShape(12.dp),
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(rp.name, fontSize = 12.sp, fontWeight = FontWeight.Black, color = if (unlocked) Color.White else TextSecondary)
+                            Surface(color = CoinGold.copy(alpha = 0.2f), shape = RoundedCornerShape(4.dp)) {
+                                Text("LANGKA", fontSize = 7.5.sp, fontWeight = FontWeight.Black, color = CoinGold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                            }
+                        }
+                        Text(
+                            text = "${rp.slot.label} • +${rp.speedBonusKmh.toInt()} km/j • +${"%.1f".format(rp.powerBonusHp)} HP" +
+                                if (unlocked) "" else " • ${rp.sourceHint}",
+                            fontSize = 9.sp,
+                            color = TextSecondary,
+                        )
+                    }
+                    if (unlocked) {
+                        Button(
+                            onClick = { onToggleRarePart(rp.id) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (equipped) TachGreen else CoinGold,
+                                contentColor = Color(0xFF1A1000),
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(34.dp).testTag("rare_part_${rp.id}"),
+                        ) {
+                            Text(if (equipped) "TERPASANG" else "PASANG", fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                        }
+                    } else {
+                        Text("TERKUNCI", fontSize = 9.sp, fontWeight = FontWeight.Black, color = TextSecondary)
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun TuningTabContent(
     bike: com.example.data.BikeDefinition,
+    upgrades: com.example.data.BikeUpgradeState,
+    fuel: FuelType,
+    stats: com.example.data.ComputedBikeStats,
     tuning: BikeTuning,
     unlockedRpmLimit: Int,
     onChange: (BikeTuning) -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val carbEval = CarbFuelCalculator.evaluate(
+        setting = tuning.carbAfrSetting,
+        engineSpecTier = upgrades.engineSpecTier,
+        effectiveCc = stats.effectiveCc,
+        fuel = fuel,
+    )
+    val ratio = tuning.rearSprocket.toFloat() / tuning.frontSprocket.coerceAtLeast(1).toFloat()
+    val ratioDelta = ratio - (39f / 15f)
+    val estTopSpeed = (stats.topSpeedKmh - ratioDelta * 18f).coerceAtLeast(70f)
+    val est201m = (9.6f - ((stats.accelRating - 1f) * 1.15f) - ratioDelta * 0.48f).coerceIn(5.2f, 14.5f)
+    val distHint = when {
+        ratio >= 2.85f -> "Cocok buat 201m (start galak banget!)"
+        ratio >= 2.40f -> "Cocok buat 201m - 402m (seimbang)"
+        else -> "Cocok buat 800m - 1000m (top speed panjang)"
+    }
+
     Surface(
         color = NightSurface,
         shape = RoundedCornerShape(14.dp),
@@ -621,6 +744,85 @@ private fun TuningTabContent(
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp), tint = NitroCyan)
                     Spacer(Modifier.width(3.dp))
                     Text("Reset Standar", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // EASY 1-SLIDER CARB / INJECTION AFR WITH SPARK PLUG COLOR VISUAL!
+            val plugCol = Color(carbEval.status.plugColorHex)
+            Surface(
+                color = NightBg,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, plugCol.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "SETTING ${if (bike.isInjection) "INJEKSI / AFR" else "KARBU / SPUYER"}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = SodiumAmber,
+                            )
+                            Text(
+                                text = "Status Busi: ${carbEval.status.label} (${carbEval.status.desc})",
+                                fontSize = 9.sp,
+                                color = when (carbEval.status) {
+                                    SparkPlugStatus.PAS -> TachGreen
+                                    SparkPlugStatus.KERING -> SodiumAmber
+                                    SparkPlugStatus.BASAH -> RedlineCrimson
+                                },
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        // Spark plug tip visual
+                        Box(
+                            modifier = Modifier
+                                .size(width = 36.dp, height = 46.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1E293B))
+                                .border(1.dp, Color(0xFF475569), RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val cx = size.width * 0.5f
+                                // Ceramic insulator
+                                drawRoundRect(Color(0xFFE2E8F0), Offset(cx - 6f, 6f), Size(12f, 16f), CornerRadius(3f, 3f))
+                                // Metal hex nut
+                                drawRect(Color(0xFF64748B), Offset(cx - 10f, 20f), Size(20f, 8f))
+                                // Threaded body
+                                drawRect(Color(0xFF94A3B8), Offset(cx - 7f, 28f), Size(14f, 6f))
+                                // Live colored tip based on Kering/Pas/Basah!
+                                drawCircle(plugCol, radius = 6.5f, center = Offset(cx, 37f))
+                                drawCircle(Color(0x66000000), radius = 6.5f, center = Offset(cx, 37f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f))
+                            }
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("KERING", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color.White)
+                        Text("PAS (~${carbEval.optimalValue})", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = TachGreen)
+                        Text("BASAH", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color(0xFF94A3B8))
+                    }
+                    Slider(
+                        value = tuning.carbAfrSetting.toFloat(),
+                        onValueChange = { onChange(tuning.copy(carbAfrSetting = it.roundToInt().coerceIn(0, 100))) },
+                        valueRange = 0f..100f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = plugCol,
+                            activeTrackColor = NitroCyan,
+                            inactiveTrackColor = Color(0xFF1E293B),
+                        ),
+                        modifier = Modifier.height(26.dp).testTag("carb_afr_slider"),
+                    )
+                    Text(
+                        text = "\"${carbEval.mechanicComment}\"",
+                        fontSize = 9.5.sp,
+                        color = Color.White.copy(alpha = 0.9f),
+                    )
                 }
             }
 
@@ -641,23 +843,42 @@ private fun TuningTabContent(
                     range = 1000f..2000f,
                     onValueChange = { onChange(tuning.copy(cvtSpringRpm = ((it / 100f).roundToInt() * 100).coerceIn(1000, 2000))) },
                 )
-            } else {
-                TuningSliderRow(
-                    title = "Gir Depan",
-                    valueText = "${tuning.frontSprocket}T",
-                    hint = "Kecil = start galak • Besar = top end panjang",
-                    value = tuning.frontSprocket.toFloat(),
-                    range = 13f..17f,
-                    onValueChange = { onChange(tuning.copy(frontSprocket = it.roundToInt())) },
-                )
-                TuningSliderRow(
-                    title = "Gir Belakang",
-                    valueText = "${tuning.rearSprocket}T",
-                    hint = "Besar = akselerasi galak • Kecil = top speed naik",
-                    value = tuning.rearSprocket.toFloat(),
-                    range = 34f..46f,
-                    onValueChange = { onChange(tuning.copy(rearSprocket = it.roundToInt())) },
-                )
+            }
+
+            // ALL BIKES can now tune Front & Rear Sprockets (final gear ratio)!
+            Surface(
+                color = NightBg,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, NitroCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+            ) {
+                Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("GIR DEPAN & BELAKANG", fontSize = 10.sp, fontWeight = FontWeight.Black, color = NitroCyan)
+                        Text("Rasio ${"%.2f".format(ratio)}", fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, color = CoinGold)
+                    }
+                    TuningSliderRow(
+                        title = "Gir Depan",
+                        valueText = "${tuning.frontSprocket}T",
+                        hint = "Kecil = start galak • Besar = napas panjang",
+                        value = tuning.frontSprocket.toFloat(),
+                        range = 13f..17f,
+                        onValueChange = { onChange(tuning.copy(frontSprocket = it.roundToInt())) },
+                    )
+                    TuningSliderRow(
+                        title = "Gir Belakang",
+                        valueText = "${tuning.rearSprocket}T",
+                        hint = "Besar = akselerasi galak • Kecil = top speed naik",
+                        value = tuning.rearSprocket.toFloat(),
+                        range = 34f..46f,
+                        onValueChange = { onChange(tuning.copy(rearSprocket = it.roundToInt())) },
+                    )
+                    Text(
+                        text = "Est. Top ${estTopSpeed.toInt()} km/j • 201m ~${"%.2f".format(est201m)}s • $distHint",
+                        fontSize = 9.sp,
+                        color = TachGreen,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
 
             TuningSliderRow(
@@ -712,10 +933,22 @@ private fun TuningSliderRow(
 
 @Composable
 private fun CustomTabContent(
+    uiState: MainUiState,
+    bikeId: String,
     custom: BikeCustomization,
+    ownedExhaustBrands: Set<String>,
     onChange: (BikeCustomization) -> Unit,
+    onApplyCustomPaint: (Long?) -> Unit,
+    onApplyCustomRimColor: (Long?) -> Unit,
+    onApplyRimStyle: (RimOverride) -> Unit,
+    onApplyTireWidthStyle: (TireWidthStyle) -> Unit,
+    onSelectExhaustBrand: (ExhaustBrand) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val paintCost = uiState.discountedCost(PaintAndRimCatalog.PAINT_COST)
+    val rimColCost = uiState.discountedCost(PaintAndRimCatalog.RIM_COLOR_COST)
+    val rimStyleCost = uiState.discountedCost(PaintAndRimCatalog.RIM_STYLE_COST)
+
     Surface(
         color = NightSurface,
         shape = RoundedCornerShape(14.dp),
@@ -723,18 +956,158 @@ private fun CustomTabContent(
     ) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Custom Body Paint Swatch Picker
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cat Bodi Bebas (${formatCoins(paintCost)} Koin)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    if (custom.customPaintHex != null) {
+                        Text(
+                            "Reset Bawaan",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NitroCyan,
+                            modifier = Modifier.clickable { onApplyCustomPaint(null) },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PaintAndRimCatalog.bodyColors.forEach { preset ->
+                        val selected = custom.customPaintHex == preset.hex
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(preset.color)
+                                .border(if (selected) 2.5.dp else 1.dp, if (selected) CoinGold else Color.White.copy(alpha = 0.3f), CircleShape)
+                                .clickable { onApplyCustomPaint(preset.hex) }
+                                .testTag("custom_paint_${preset.key}"),
+                        )
+                    }
+                }
+            }
+
+            // Custom Rim Color Swatch Picker
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Warna Velg (${formatCoins(rimColCost)} Koin)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    if (custom.customRimColorHex != null) {
+                        Text(
+                            "Reset Bawaan",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NitroCyan,
+                            modifier = Modifier.clickable { onApplyCustomRimColor(null) },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PaintAndRimCatalog.rimColors.forEach { preset ->
+                        val selected = custom.customRimColorHex == preset.hex
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(preset.color)
+                                .border(if (selected) 2.5.dp else 1.dp, if (selected) CoinGold else Color.White.copy(alpha = 0.3f), CircleShape)
+                                .clickable { onApplyCustomRimColor(preset.hex) }
+                                .testTag("custom_rim_${preset.key}"),
+                        )
+                    }
+                }
+            }
+
+            // Paid Rim Style & Ban Cacing
+            CustomChipRow("Model Velg (${formatCoins(rimStyleCost)} Koin)", RimOverride.entries, custom.rimOverride, { it.label }) {
+                onApplyRimStyle(it)
+            }
+            CustomChipRow("Ukuran Ban / Ban Cacing", TireWidthStyle.entries, custom.tireWidthStyle, {
+                if (it == TireWidthStyle.NORMAL) it.label else "${it.label} (${formatCoins(it.cost)})"
+            }) {
+                onApplyTireWidthStyle(it)
+            }
+
+            // Branded Aftermarket Exhaust Shop
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("KNALPOT BRAND (Suara & Tenaga Berbeda)", fontSize = 11.sp, fontWeight = FontWeight.Black, color = SodiumAmber)
+                ExhaustBrand.entries.forEach { brand ->
+                    val owned = brand == ExhaustBrand.STANDAR || brand.key in ownedExhaustBrands
+                    val equipped = custom.exhaustBrand == brand
+                    val discCost = uiState.discountedCost(brand.cost)
+                    Surface(
+                        color = if (equipped) Color(0xFF1A293A) else NightBg,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                if (equipped) NitroCyan else if (brand.isRare) CoinGold.copy(alpha = 0.7f) else NightBorder,
+                                RoundedCornerShape(10.dp),
+                            ),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(brand.displayName, fontSize = 11.5.sp, fontWeight = FontWeight.Black, color = Color.White)
+                                    Surface(color = Color(brand.tipTintHex).copy(alpha = 0.2f), shape = RoundedCornerShape(4.dp)) {
+                                        Text(brand.soundTag, fontSize = 7.5.sp, fontWeight = FontWeight.Black, color = Color(brand.tipTintHex), modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                    }
+                                    if (brand.isRare) {
+                                        Surface(color = CoinGold.copy(alpha = 0.22f), shape = RoundedCornerShape(4.dp)) {
+                                            Text("LANGKA", fontSize = 7.5.sp, fontWeight = FontWeight.Black, color = CoinGold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                        }
+                                    }
+                                }
+                                Text("${brand.charLabel} • Top +${brand.topSpeedBonusKmh} km/j", fontSize = 9.sp, color = TextSecondary)
+                            }
+                            Button(
+                                onClick = { onSelectExhaustBrand(brand) },
+                                enabled = !equipped && (owned || (!brand.isRare && uiState.progress.coins >= discCost)),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = when {
+                                        equipped -> TachGreen
+                                        owned -> NitroCyan
+                                        else -> CoinGold
+                                    },
+                                    contentColor = Color(0xFF0A0F1A),
+                                ),
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp).testTag("exhaust_brand_${brand.key}"),
+                            ) {
+                                Text(
+                                    text = when {
+                                        equipped -> "DIPAKAI"
+                                        owned -> "PASANG"
+                                        brand.isRare -> "HADIAH"
+                                        else -> formatCoins(discCost)
+                                    },
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             CustomChipRow("Stiker / Striping", DecalStyle.entries, custom.decal, { it.label }) {
                 onChange(custom.copy(decal = it))
             }
             CustomChipRow("Warna Jok", SeatColorOption.entries, custom.seatColor, { it.label }) {
                 onChange(custom.copy(seatColor = it))
             }
-            CustomChipRow("Model Velg", RimOverride.entries, custom.rimOverride, { it.label }) {
-                onChange(custom.copy(rimOverride = it))
-            }
-            CustomChipRow("Model Knalpot", ExhaustModelOverride.entries, custom.exhaustOverride, { it.label }) {
+            CustomChipRow("Model Knalpot (Visual)", ExhaustModelOverride.entries, custom.exhaustOverride, { it.label }) {
                 onChange(custom.copy(exhaustOverride = it))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

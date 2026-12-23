@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import com.example.data.PhotoBackground
+import com.example.data.TrackVenue
 import com.example.data.WeatherCondition
+import com.example.game.ExtraRacerRenderState
 import com.example.game.ParticleType
 import com.example.game.PoliceChaseState
 import com.example.game.RaceParticle
@@ -56,18 +58,19 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
     val shakeX = if (shakeAmp > 0.2f) (Random.nextFloat() - 0.5f) * shakeAmp else 0f
     val shakeY = if (shakeAmp > 0.2f) (Random.nextFloat() - 0.5f) * shakeAmp else 0f
 
-    val horizonY = h * 0.50f
-    val sidewalkY = h * 0.56f
-    val oppLaneGroundY = h * 0.69f
-    val playerLaneGroundY = h * 0.80f
+    val isFourPack = snapshot.extraRacers.isNotEmpty()
+    val horizonY = h * 0.49f
+    val sidewalkY = h * 0.55f
+    val oppLaneGroundY = if (isFourPack) h * 0.68f else h * 0.69f
+    val playerLaneGroundY = if (isFourPack) h * 0.89f else h * 0.80f
     val roadBottomY = h
 
     withTransform({
         translate(left = shakeX, top = shakeY)
     }) {
-        // 1. Night Sky Gradient (themed per map/distance!)
-        val skyTop = Color(snapshot.distance.skyTopHex)
-        val skyBottom = Color(snapshot.distance.skyBottomHex)
+        // 1. Night Sky Gradient (themed per TrackVenue!)
+        val skyTop = Color(snapshot.trackVenue.skyTopHex)
+        val skyBottom = Color(snapshot.trackVenue.skyBottomHex)
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(skyTop, skyBottom),
@@ -97,14 +100,17 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
         var bx = skylineOffset - skylineSpan
         var bIdx = ((camMeters * 3.5f) / skylineSpan).toInt()
         while (bx < w + skylineSpan) {
-            val bh = 42f + ((kotlin.math.abs(bIdx * 37) % 5) * 18f)
+            val bh = when (snapshot.trackVenue) {
+                TrackVenue.JEMBATAN -> 26f + ((kotlin.math.abs(bIdx * 37) % 4) * 14f)
+                TrackVenue.SIRKUIT -> 30f + ((kotlin.math.abs(bIdx * 19) % 3) * 10f)
+                else -> 42f + ((kotlin.math.abs(bIdx * 37) % 5) * 18f)
+            }
             val bw = skylineSpan - 10f
             drawRect(
                 color = Color(0xFF111829),
                 topLeft = Offset(bx, horizonY - bh),
                 size = Size(bw, bh + 8f),
             )
-            // Tiny lit windows
             for (wy in 0 until 3) {
                 for (wx in 0 until 3) {
                     if ((bIdx + wx * 3 + wy * 7) % 3 == 0) {
@@ -120,22 +126,48 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
             bIdx++
         }
 
-        // 3. Mid-ground sidewalk & night street props (utility poles, warungs, spectators, lamps)
+        // 3. Venue-specific mid-ground props!
         drawRect(
-            color = Color(0xFF1E2534),
+            color = when (snapshot.trackVenue) {
+                TrackVenue.JEMBATAN -> Color(0xFF0E1D2F)
+                TrackVenue.SIRKUIT -> Color(0xFF1A2230)
+                else -> Color(0xFF1E2534)
+            },
             topLeft = Offset(0f, horizonY),
             size = Size(w, sidewalkY - horizonY),
         )
 
-        drawUtilityPolesAndWires(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.55f)
-        drawWarungs(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.72f)
-        drawSpectators(w, sidewalkY, camMeters * pixelsPerMeter * 0.85f, snapshot.raceTimeSec)
-        drawStreetLamps(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.92f)
+        when (snapshot.trackVenue) {
+            TrackVenue.JALAN_TOL -> {
+                drawHighwayBarriers(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.78f)
+                drawStreetLamps(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.92f)
+                drawSpectators(w, sidewalkY, camMeters * pixelsPerMeter * 0.85f, snapshot.raceTimeSec, snapshot.crowdCheerIntensity, snapshot.crowdCheerText, densityMod = 4)
+            }
+            TrackVenue.JEMBATAN -> {
+                drawBridgeArchesAndRails(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.65f)
+                drawStreetLamps(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.90f)
+                drawSpectators(w, sidewalkY, camMeters * pixelsPerMeter * 0.85f, snapshot.raceTimeSec, snapshot.crowdCheerIntensity, snapshot.crowdCheerText, densityMod = 5)
+            }
+            TrackVenue.MINIMARKET -> {
+                drawUtilityPolesAndWires(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.55f)
+                drawMinimarketsAndWarungs(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.72f)
+                drawSpectators(w, sidewalkY, camMeters * pixelsPerMeter * 0.85f, snapshot.raceTimeSec, snapshot.crowdCheerIntensity, snapshot.crowdCheerText, densityMod = 2)
+                drawStreetLamps(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.92f)
+            }
+            TrackVenue.SIRKUIT -> {
+                drawCircuitGrandstands(w, horizonY, sidewalkY, camMeters * pixelsPerMeter * 0.68f)
+                drawSpectators(w, sidewalkY, camMeters * pixelsPerMeter * 0.85f, snapshot.raceTimeSec, snapshot.crowdCheerIntensity, snapshot.crowdCheerText, densityMod = 2)
+            }
+        }
 
-        // 4. Wet Night Asphalt Road
+        // 4. Asphalt Road
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(Color(0xFF181E2B), Color(0xFF101520), Color(0xFF0A0D15)),
+                colors = when (snapshot.trackVenue) {
+                    TrackVenue.SIRKUIT -> listOf(Color(0xFF1F2735), Color(0xFF151B26), Color(0xFF0E131D))
+                    TrackVenue.JEMBATAN -> listOf(Color(0xFF172230), Color(0xFF101925), Color(0xFF0A101A))
+                    else -> listOf(Color(0xFF181E2B), Color(0xFF101520), Color(0xFF0A0D15))
+                },
                 startY = sidewalkY,
                 endY = roadBottomY,
             ),
@@ -143,14 +175,19 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
             size = Size(w, roadBottomY - sidewalkY),
         )
 
-        // Curb stripe
+        // Curb stripe (red/white FIA rumble curb on Sirkuit!)
         val curbPeriod = 44f
         val curbShift = -((camMeters * pixelsPerMeter) % curbPeriod)
         var cx = curbShift - curbPeriod
         var cIdx = ((camMeters * pixelsPerMeter) / curbPeriod).toInt()
         while (cx < w + curbPeriod) {
+            val cColor = if (snapshot.trackVenue == TrackVenue.SIRKUIT) {
+                if (cIdx % 2 == 0) Color(0xFFDC2626) else Color(0xFFF8FAFC)
+            } else {
+                if (cIdx % 2 == 0) Color(0xFFD9DEE7) else Color(0xFF111827)
+            }
             drawRect(
-                color = if (cIdx % 2 == 0) Color(0xFFD9DEE7) else Color(0xFF111827),
+                color = cColor,
                 topLeft = Offset(cx, sidewalkY - 3f),
                 size = Size(curbPeriod * 0.8f, 6f),
             )
@@ -158,18 +195,21 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
             cIdx++
         }
 
-        // Dashed lane divider between opponent & player
+        // Dashed lane divider(s)
         val dashPeriod = 76f
         val dashShift = -((camMeters * pixelsPerMeter) % dashPeriod)
-        var dx = dashShift - dashPeriod
-        val dividerY = (oppLaneGroundY + playerLaneGroundY) * 0.5f + 6f
-        while (dx < w + dashPeriod) {
-            drawRect(
-                color = Color(0x88E2E8F0),
-                topLeft = Offset(dx, dividerY),
-                size = Size(40f, 3.5f),
-            )
-            dx += dashPeriod
+        val dividerFractions = if (isFourPack) listOf(0.645f, 0.72f, 0.80f) else listOf(((oppLaneGroundY + playerLaneGroundY) * 0.5f + 6f) / h)
+        dividerFractions.forEach { frac ->
+            var dx = dashShift - dashPeriod
+            val dy = h * frac
+            while (dx < w + dashPeriod) {
+                drawRect(
+                    color = Color(0x88E2E8F0),
+                    topLeft = Offset(dx, dy),
+                    size = Size(40f, 3.2f),
+                )
+                dx += dashPeriod
+            }
         }
 
         // Dynamic distance marker boards & finish line for 201m, 401m, 800m, 1km, 2km
@@ -263,8 +303,41 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
         // 6. Particles behind bikes (opponent layer)
         drawParticles(snapshot.particles.filter { !it.isPlayer }, playerAnchorX, camMeters, pixelsPerMeter, oppLaneGroundY, bikeScale)
 
-        // 7. Opponent Bike or Ghost Shadow Bike (slightly smaller for depth perspective)
+        // 6b. Extra bikes for 2v2 4-Motor-Bareng (drawn back-to-front by laneFraction!)
         val isPoliceMode = snapshot.phase == RacePhase.POLICE_CHASE && snapshot.policeChase != null
+        if (!isPoliceMode && snapshot.extraRacers.isNotEmpty()) {
+            snapshot.extraRacers.sortedBy { it.laneFraction }.forEach { extra ->
+                val ex = playerAnchorX + (extra.state.distanceM - camMeters) * pixelsPerMeter
+                if (ex in -260f..(w + 260f)) {
+                    val ey = h * extra.laneFraction
+                    val eScale = bikeScale * (0.72f + (extra.laneFraction - 0.60f) * 0.7f).coerceIn(0.72f, 0.96f)
+                    drawDetailedBike(
+                        bike = extra.setup.bike,
+                        colorOption = extra.setup.color,
+                        centerX = ex,
+                        groundY = ey,
+                        scale = eScale,
+                        pose = BikePose(
+                            wheelAngleRad = extra.state.wheelAngleRad,
+                            wheelieAngleDeg = extra.state.wheelieAngleDeg,
+                            riderLean = (extra.state.speedMs / 36f).coerceIn(0.25f, 0.95f),
+                            exhaustFlameIntensity = (extra.state.exhaustFlameTimer * 3f).coerceIn(0f, 1f),
+                            nitroActive = extra.state.nitroActiveTimer > 0f,
+                            showHeadlightBeam = true,
+                            showRider = true,
+                            isOpponent = !extra.isTeammate,
+                            visualUpgrades = extra.setup.visualUpgrades,
+                        ),
+                    )
+                    // Compact floating lane tag above extra racer
+                    markerPaint.textSize = 11f
+                    markerPaint.color = if (extra.isTeammate) android.graphics.Color.parseColor("#38BDF8") else android.graphics.Color.parseColor("#FB7185")
+                    drawContext.canvas.nativeCanvas.drawText(extra.label.take(12), ex, ey - 98f * eScale, markerPaint)
+                }
+            }
+        }
+
+        // 7. Opponent Bike or Ghost Shadow Bike (slightly smaller for depth perspective)
         val oppScreenX = playerAnchorX + (snapshot.opponent.distanceM - camMeters) * pixelsPerMeter
         if (!isPoliceMode && oppScreenX in -260f..(w + 260f)) {
             drawDetailedBike(
@@ -272,7 +345,7 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
                 colorOption = snapshot.opponentSetup.color,
                 centerX = oppScreenX,
                 groundY = oppLaneGroundY,
-                scale = bikeScale * 0.88f,
+                scale = bikeScale * (if (isFourPack) 0.80f else 0.88f),
                 pose = BikePose(
                     wheelAngleRad = snapshot.opponent.wheelAngleRad,
                     wheelieAngleDeg = snapshot.opponent.wheelieAngleDeg,
@@ -286,6 +359,11 @@ fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
                     visualUpgrades = snapshot.opponentSetup.visualUpgrades,
                 ),
             )
+            if (isFourPack) {
+                markerPaint.textSize = 11f
+                markerPaint.color = android.graphics.Color.parseColor("#FB7185")
+                drawContext.canvas.nativeCanvas.drawText(snapshot.opponentSetup.rivalName.take(12), oppScreenX, oppLaneGroundY - 96f * bikeScale * 0.8f, markerPaint)
+            }
         }
 
         // 7b. Police Chase Cruiser & Road Obstacles!
@@ -426,37 +504,160 @@ private fun DrawScope.drawWarungs(w: Float, horizonY: Float, sidewalkY: Float, s
     }
 }
 
-private fun DrawScope.drawSpectators(w: Float, sidewalkY: Float, scrollPx: Float, timeSec: Float) {
-    val span = 34f
+private fun DrawScope.drawHighwayBarriers(w: Float, horizonY: Float, sidewalkY: Float, scrollPx: Float) {
+    val span = 180f
+    val shift = -(scrollPx % span)
+    var x = shift - span
+    var idx = (scrollPx / span).toInt()
+    while (x < w + span) {
+        drawRect(Color(0xFF334155), Offset(x, sidewalkY - 22f), Size(span - 4f, 18f))
+        drawRect(Color(0xFF475569), Offset(x, sidewalkY - 22f), Size(span - 4f, 4f))
+        if (kotlin.math.abs(idx) % 3 == 0) {
+            // Overhead toll gantry sign
+            drawRect(Color(0xFF1E293B), Offset(x + 20f, horizonY - 62f), Size(6f, sidewalkY - horizonY + 42f))
+            drawRoundRect(Color(0xFF065F46), Offset(x - 10f, horizonY - 68f), Size(86f, 24f), CornerRadius(4f, 4f))
+            drawRoundRect(Color(0xFF34D399), Offset(x - 10f, horizonY - 68f), Size(86f, 24f), CornerRadius(4f, 4f), style = Stroke(1.4f))
+            signPaint.textSize = 9.5f
+            drawContext.canvas.nativeCanvas.drawText("TOL MALAM", x + 33f, horizonY - 52f, signPaint)
+        }
+        x += span
+        idx++
+    }
+}
+
+private fun DrawScope.drawBridgeArchesAndRails(w: Float, horizonY: Float, sidewalkY: Float, scrollPx: Float) {
+    val span = 240f
+    val shift = -(scrollPx % span)
+    var x = shift - span
+    while (x < w + span) {
+        // Steel cable-stay arch pylons & railings
+        val arch = Path().apply {
+            moveTo(x, sidewalkY - 6f)
+            quadraticTo(x + span * 0.5f, horizonY - 82f, x + span, sidewalkY - 6f)
+        }
+        drawPath(arch, Color(0xFF38BDF8).copy(alpha = 0.25f), style = Stroke(width = 5f))
+        drawPath(arch, Color(0xFF64748B), style = Stroke(width = 2.4f))
+        for (i in 1..4) {
+            val rx = x + span * (i / 5f)
+            drawLine(Color(0x8894A3B8), Offset(rx, horizonY - 26f), Offset(rx, sidewalkY - 4f), strokeWidth = 1.6f)
+        }
+        drawLine(Color(0xFF94A3B8), Offset(x, sidewalkY - 18f), Offset(x + span, sidewalkY - 18f), strokeWidth = 3f)
+        x += span
+    }
+}
+
+private fun DrawScope.drawMinimarketsAndWarungs(w: Float, horizonY: Float, sidewalkY: Float, scrollPx: Float) {
+    val span = 330f
     val shift = -(scrollPx % span)
     var idx = (scrollPx / span).toInt()
     var x = shift - span
     while (x < w + span) {
-        if ((kotlin.math.abs(idx * 17) % 5) < 3) {
+        val m = kotlin.math.abs(idx) % 3
+        val topY = sidewalkY - 62f
+        if (m == 0) {
+            // Brightly lit Indonesian Minimarket facade!
+            drawRect(Color(0xFF1E293B), Offset(x, topY), Size(148f, 62f))
+            drawRect(Color(0xFF0284C7), Offset(x - 4f, topY - 14f), Size(156f, 10f))
+            drawRect(Color(0xFFEF4444), Offset(x - 4f, topY - 4f), Size(156f, 5f))
+            drawRect(Color(0xFFFACC15), Offset(x - 4f, topY + 1f), Size(156f, 4f))
+            drawRect(Color(0x33FEF08A), Offset(x + 12f, topY + 14f), Size(124f, 38f))
+            signPaint.textSize = 11f
+            drawContext.canvas.nativeCanvas.drawText("MINIMARKET 24J", x + 74f, topY - 5f, signPaint)
+        } else {
+            // Cozy roadside warkop
+            val label = if (m == 1) "WARKOP" else "ES TEH"
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF3E2914), Color(0xFF1D1610))), Offset(x, topY + 8f), Size(112f, 54f))
+            drawCircle(Color(0x44FFB020), radius = 34f, center = Offset(x + 56f, topY + 28f))
+            drawRect(if (m == 1) Color(0xFFDC2626) else Color(0xFFD97706), Offset(x - 6f, topY - 4f), Size(124f, 15f))
+            signPaint.textSize = 10.5f
+            drawContext.canvas.nativeCanvas.drawText(label, x + 56f, topY + 7f, signPaint)
+        }
+        x += span
+        idx++
+    }
+}
+
+private fun DrawScope.drawCircuitGrandstands(w: Float, horizonY: Float, sidewalkY: Float, scrollPx: Float) {
+    val span = 260f
+    val shift = -(scrollPx % span)
+    var x = shift - span
+    var idx = (scrollPx / span).toInt()
+    while (x < w + span) {
+        // Tiered covered grandstand
+        drawRect(Color(0xFF111827), Offset(x, horizonY - 38f), Size(span - 14f, 46f))
+        for (row in 0..2) {
+            drawLine(Color(0xFF334155), Offset(x + 6f, horizonY - 26f + row * 12f), Offset(x + span - 20f, horizonY - 26f + row * 12f), strokeWidth = 2f)
+        }
+        // Floodlight tower
+        if (kotlin.math.abs(idx) % 2 == 0) {
+            val lx = x + 36f
+            drawRect(Color(0xFF475569), Offset(lx - 3f, horizonY - 82f), Size(6f, 82f))
+            drawRoundRect(Color(0xFFE0F2FE), Offset(lx - 18f, horizonY - 88f), Size(36f, 10f), CornerRadius(3f, 3f))
+            drawCircle(Color(0x28BAE6FD), radius = 64f, center = Offset(lx, horizonY - 82f))
+        }
+        x += span
+        idx++
+    }
+}
+
+private fun DrawScope.drawSpectators(
+    w: Float,
+    sidewalkY: Float,
+    scrollPx: Float,
+    timeSec: Float,
+    cheerIntensity: Float = 0f,
+    cheerText: String? = null,
+    densityMod: Int = 3,
+) {
+    val span = 30f
+    val shift = -(scrollPx % span)
+    var idx = (scrollPx / span).toInt()
+    var x = shift - span
+    val cheerWords = listOf("WOOO!", "GAS!", "GILA!", "MANTAP!", "TIPIS!")
+    while (x < w + span) {
+        if ((kotlin.math.abs(idx * 17) % 5) < densityMod.coerceIn(1, 5)) {
             val hOffset = (kotlin.math.abs(idx * 13) % 8).toFloat()
-            val bounce = if ((kotlin.math.abs(idx) % 3) == 0) sin(timeSec * 6f + idx).toFloat() * 2.5f else 0f
+            val bounceAmp = 2.5f + cheerIntensity * 8.5f
+            val bounceSpeed = 6f + cheerIntensity * 12f
+            val bounce = if ((kotlin.math.abs(idx) % 2) == 0 || cheerIntensity > 0.25f) {
+                kotlin.math.abs(sin(timeSec * bounceSpeed + idx).toFloat()) * -bounceAmp
+            } else 0f
             val bodyColor = when (kotlin.math.abs(idx) % 4) {
                 0 -> Color(0xFF1E293B)
                 1 -> Color(0xFF334155)
                 2 -> Color(0xFF3F1D2E)
                 else -> Color(0xFF1E3A5F)
             }
+            val topY = sidewalkY - 24f - hOffset + bounce
             // Body
             drawRoundRect(
                 color = bodyColor,
-                topLeft = Offset(x, sidewalkY - 24f - hOffset + bounce),
+                topLeft = Offset(x, topY),
                 size = Size(12f, 24f + hOffset),
                 cornerRadius = CornerRadius(4f, 4f),
             )
+            // Raised cheering arms!
+            if (cheerIntensity > 0.15f) {
+                drawLine(bodyColor, Offset(x + 2f, topY + 6f), Offset(x - 4f, topY - 8f - cheerIntensity * 5f), strokeWidth = 3f, cap = StrokeCap.Round)
+                drawLine(bodyColor, Offset(x + 10f, topY + 6f), Offset(x + 16f, topY - 8f - cheerIntensity * 5f), strokeWidth = 3f, cap = StrokeCap.Round)
+            }
             // Head
             drawCircle(
                 color = Color(0xFF0F172A),
                 radius = 5f,
-                center = Offset(x + 6f, sidewalkY - 29f - hOffset + bounce),
+                center = Offset(x + 6f, topY - 5f),
             )
-            // Occasional camera flash pop!
-            if (kotlin.math.abs(idx) % 11 == 0 && sin(timeSec * 4.5f + idx) > 0.96f) {
-                drawCircle(Color(0xCCFFFFFF), radius = 14f, center = Offset(x + 6f, sidewalkY - 22f))
+            // Camera flash pop!
+            if ((kotlin.math.abs(idx) % 11 == 0 || cheerIntensity > 0.5f && kotlin.math.abs(idx) % 5 == 0) && sin(timeSec * 5.2f + idx) > 0.92f) {
+                drawCircle(Color(0xCCFFFFFF), radius = 14f, center = Offset(x + 6f, topY + 2f))
+            }
+            // Floating crowd shout text burst!
+            if (cheerIntensity > 0.25f && kotlin.math.abs(idx) % 7 == 0) {
+                val shout = if (!cheerText.isNullOrBlank() && kotlin.math.abs(idx) % 14 == 0) cheerText else cheerWords[kotlin.math.abs(idx) % cheerWords.size]
+                signPaint.textSize = 11f + cheerIntensity * 4f
+                signPaint.color = android.graphics.Color.parseColor("#FDE047")
+                drawContext.canvas.nativeCanvas.drawText(shout, x + 6f, topY - 18f - cheerIntensity * 12f, signPaint)
+                signPaint.color = android.graphics.Color.parseColor("#FFF8E1")
             }
         }
         x += span

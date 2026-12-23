@@ -64,6 +64,7 @@ import com.example.data.BikeCondition
 import com.example.data.BikeDefinition
 import com.example.data.DynoCalculator
 import com.example.data.FuelType
+import com.example.data.OilServiceHelper
 import com.example.ui.MainUiState
 import com.example.ui.formatCoins
 import com.example.ui.theme.CoinGold
@@ -244,7 +245,7 @@ fun DynoTabContent(
     val visualUpgrades = upgrades.visualUpgradesFor(
         bike = bike,
         custom = uiState.customOf(bike.id),
-        teamNameSticker = uiState.progress.teamName,
+        teamNameSticker = "",
     )
 
     val sweepProgress = remember { Animatable(1f) }
@@ -443,17 +444,150 @@ fun FuelTabContent(
     onSelectFuel: (String, FuelType) -> Unit,
     onBuyFuelPack: (FuelType) -> Unit,
     onRepairCondition: (String) -> Unit,
+    onOilService: (String) -> Unit,
+    onTrainPermJockey: () -> Unit,
+    onFirePermJockey: () -> Unit,
 ) {
     val equippedFuel = uiState.progress.equippedFuelOf(bike.id)
     val condition = uiState.progress.conditionOf(bike.id)
     val rawRepair = BikeCondition.repairCostFor(bike, condition)
     val repairCost = uiState.discountedCost(rawRepair)
+    val oilPct = uiState.oilOf(bike.id)
+    val oilLabel = OilServiceHelper.labelFor(oilPct)
+    val oilColor = Color(OilServiceHelper.colorHexFor(oilPct))
+    val oilCost = uiState.discountedCost(OilServiceHelper.serviceCostFor(bike, oilPct))
+    val permJockey = uiState.progress.permanentJockey
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // Periodic Oil Change & Service Card
+        item(key = "oil_service_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NightSurface)
+                    .border(1.dp, oilColor.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "OLI MESIN: ${oilLabel.uppercase()} ($oilPct%)",
+                            color = oilColor,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.5.sp,
+                        )
+                        Text(
+                            text = when {
+                                oilPct >= 70 -> "Oli masih bening, mesin adem & tenaga penuh."
+                                oilPct >= 35 -> "Mulai kental! Tenaga -6% & mesin lebih cepat panas."
+                                else -> "Oli hitam parah! Tenaga -15% & rawan jebol!"
+                            },
+                            color = TextSecondary,
+                            fontSize = 9.5.sp,
+                        )
+                    }
+                    Button(
+                        onClick = { onOilService(bike.id) },
+                        enabled = oilPct < 98 && uiState.progress.coins >= oilCost,
+                        colors = ButtonDefaults.buttonColors(containerColor = SodiumAmber, contentColor = Color(0xFF1A1000)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(34.dp).testTag("oil_service_button"),
+                    ) {
+                        Text(
+                            text = if (oilPct >= 98) "BARU" else "GANTI ${formatCoins(oilCost)}",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color(0xFF0A0F1A)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((oilPct / 100f).coerceIn(0.02f, 1f))
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(oilColor),
+                    )
+                }
+            }
+        }
+
+        // Permanent Jockey Training Card
+        if (permJockey != null) {
+            item(key = "perm_jockey_train_card") {
+                val c = permJockey.candidate
+                val canTrain = uiState.progress.coins >= permJockey.trainCost
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(NightSurface)
+                        .border(1.dp, NitroCyan.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "LATIH JOKI: ${c.name} (Lv.${permJockey.level})",
+                                color = NitroCyan,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.5.sp,
+                            )
+                            Text(
+                                text = "Berat ${permJockey.weightKg}kg • Skill ${(permJockey.effectiveSkill * 100).toInt()}% • Moral: ${permJockey.moraleLabel}",
+                                color = Color.White,
+                                fontSize = 9.5.sp,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Button(
+                                onClick = onTrainPermJockey,
+                                enabled = canTrain,
+                                colors = ButtonDefaults.buttonColors(containerColor = TachGreen, contentColor = Color(0xFF06110A)),
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                                modifier = Modifier.height(34.dp).testTag("train_perm_jockey_button"),
+                            ) {
+                                Text("LATIH ${formatCoins(permJockey.trainCost)}", fontSize = 9.sp, fontWeight = FontWeight.Black)
+                            }
+                            OutlinedButton(
+                                onClick = onFirePermJockey,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) {
+                                Text("PECAT", color = RedlineCrimson, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                    Text(
+                        text = "Latihan naikin skill oper gigi, turunin berat badan, & ningkatin moral joki.",
+                        color = TextSecondary,
+                        fontSize = 9.sp,
+                    )
+                }
+            }
+        }
+
         // Bike Condition & Repair card
         item {
             val condColor = Color(condition.colorHex)

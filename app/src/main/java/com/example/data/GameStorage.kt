@@ -70,6 +70,24 @@ data class SavedProgress(
     /** Tournament bracket save */
     val tournamentWins: Int = 0,
     val activeTournament: SavedTournamentState? = null,
+    /** Selected track venue for Balap Liar & Drag Resmi */
+    val selectedTrackVenueKey: String = TrackVenue.JALAN_TOL.key,
+    /** Oil condition per bike (0..100, default 100 = Bagus) */
+    val oilConditionByBike: Map<String, Int> = emptyMap(),
+    /** Owned branded exhaust keys */
+    val ownedExhaustBrands: Set<String> = setOf(ExhaustBrand.STANDAR.key),
+    /** Unlocked rare non-shop part IDs */
+    val unlockedRarePartIds: Set<String> = emptySet(),
+    /** Equipped rare part IDs per bike */
+    val equippedRarePartsByBike: Map<String, Set<String>> = emptyMap(),
+    /** Persistent defeated Story Rival IDs */
+    val defeatedRivalIds: Set<String> = emptySet(),
+    /** Permanent team jockey (1 active at a time) */
+    val permanentJockey: ActivePermanentJockey? = null,
+    /** Selected jockey control mode inside PLAY menu */
+    val jockeyControlModeKey: String = JockeyControlMode.SELF.key,
+    /** Selected rental jockey ID */
+    val selectedRentalJockeyId: String = "rj_tengah",
     val wins: Int = 0,
     val losses: Int = 0,
     val muted: Boolean = false,
@@ -79,6 +97,19 @@ data class SavedProgress(
 
     val weatherSelection: WeatherSelection
         get() = WeatherSelection.fromKey(weatherSelectionKey)
+
+    val selectedTrackVenue: TrackVenue
+        get() = TrackVenue.fromKey(selectedTrackVenueKey)
+
+    val jockeyControlMode: JockeyControlMode
+        get() = JockeyControlMode.entries.firstOrNull { it.key == jockeyControlModeKey } ?: JockeyControlMode.SELF
+
+    fun oilOf(bikeId: String): Int = (oilConditionByBike[bikeId] ?: 100).coerceIn(0, 100)
+
+    fun equippedRarePartsOf(bikeId: String): List<RarePartDef> =
+        (equippedRarePartsByBike[bikeId] ?: emptySet())
+            .filter { it in unlockedRarePartIds }
+            .mapNotNull { RarePartCatalog.byId(it) }
 
     fun tuningOf(bikeId: String): BikeTuning = tuningByBike[bikeId] ?: BikeTuning.DEFAULT
 
@@ -192,6 +223,7 @@ class GameStorage(context: Context) {
                         rearSprocket = t.optInt("rear", 39).coerceIn(34, 46),
                         tirePsi = t.optInt("psi", 29).coerceIn(22, 36),
                         targetRpmLimit = t.optInt("rpmLimit", 15000).coerceIn(9000, 15000),
+                        carbAfrSetting = t.optInt("carbAfr", 50).coerceIn(0, 100),
                     )
                 }
             }
@@ -200,12 +232,18 @@ class GameStorage(context: Context) {
             json.optJSONObject("customByBike")?.let { obj ->
                 for (bikeId in obj.keys()) {
                     val c = obj.optJSONObject(bikeId) ?: continue
+                    val paintRaw = if (c.has("customPaintHex") && !c.isNull("customPaintHex")) c.optLong("customPaintHex") else null
+                    val rimHexRaw = if (c.has("customRimColorHex") && !c.isNull("customRimColorHex")) c.optLong("customRimColorHex") else null
                     customs[bikeId] = BikeCustomization(
                         decal = DecalStyle.fromKey(c.optString("decal", "racing")),
                         seatColor = SeatColorOption.fromKey(c.optString("seat", "black")),
                         showMirrors = c.optBoolean("mirrors", true),
                         rimOverride = RimOverride.fromKey(c.optString("rim", "default")),
                         exhaustOverride = ExhaustModelOverride.fromKey(c.optString("exhaust", "default")),
+                        customPaintHex = paintRaw,
+                        customRimColorHex = rimHexRaw,
+                        tireWidthStyle = TireWidthStyle.fromKey(c.optString("tireWidth", "normal")),
+                        exhaustBrand = ExhaustBrand.fromKey(c.optString("exhaustBrand", "std")),
                     )
                 }
             }
@@ -365,6 +403,51 @@ class GameStorage(context: Context) {
             val selectedDist = RaceDistance.fromKey(json.optString("selectedDistanceKey", RaceDistance.M201.key)).key
             val weatherSel = WeatherSelection.fromKey(json.optString("weatherSelectionKey", WeatherSelection.RANDOM.key)).key
 
+            val oilMap = mutableMapOf<String, Int>()
+            json.optJSONObject("oilConditionByBike")?.let { obj ->
+                for (k in obj.keys()) oilMap[k] = obj.optInt(k, 100).coerceIn(0, 100)
+            }
+
+            val ownedBrands = mutableSetOf(ExhaustBrand.STANDAR.key)
+            json.optJSONArray("ownedExhaustBrands")?.let { arr ->
+                for (i in 0 until arr.length()) ownedBrands.add(arr.getString(i))
+            }
+
+            val unlockedRare = mutableSetOf<String>()
+            json.optJSONArray("unlockedRarePartIds")?.let { arr ->
+                for (i in 0 until arr.length()) unlockedRare.add(arr.getString(i))
+            }
+
+            val equippedRare = mutableMapOf<String, Set<String>>()
+            json.optJSONObject("equippedRarePartsByBike")?.let { obj ->
+                for (bikeId in obj.keys()) {
+                    val set = mutableSetOf<String>()
+                    obj.optJSONArray(bikeId)?.let { arr ->
+                        for (i in 0 until arr.length()) set.add(arr.getString(i))
+                    }
+                    equippedRare[bikeId] = set
+                }
+            }
+
+            val defeatedRivals = mutableSetOf<String>()
+            json.optJSONArray("defeatedRivalIds")?.let { arr ->
+                for (i in 0 until arr.length()) defeatedRivals.add(arr.getString(i))
+            }
+
+            val permJockey = json.optJSONObject("permanentJockey")?.let { obj ->
+                val cid = obj.optString("id", "")
+                if (cid.isNotBlank() && PermanentJockeyCatalog.byId(cid) != null) {
+                    ActivePermanentJockey(
+                        candidateId = cid,
+                        level = obj.optInt("level", 1).coerceAtLeast(1),
+                        wins = obj.optInt("wins", 0).coerceAtLeast(0),
+                        morale = obj.optInt("morale", 75).coerceIn(0, 100),
+                        weightKg = obj.optInt("weightKg", 54).coerceIn(44, 70),
+                        trainedBonus = obj.optDouble("trainedBonus", 0.0).toFloat().coerceIn(0f, 0.35f),
+                    )
+                } else null
+            }
+
             SavedProgress(
                 coins = json.optInt("coins", 1500).coerceAtLeast(0),
                 ownedBikeIds = owned,
@@ -397,6 +480,15 @@ class GameStorage(context: Context) {
                 careerClearedStageIds = careerCleared,
                 tournamentWins = json.optInt("tournamentWins", 0).coerceAtLeast(0),
                 activeTournament = savedTour,
+                selectedTrackVenueKey = TrackVenue.fromKey(json.optString("selectedTrackVenueKey", "tol")).key,
+                oilConditionByBike = oilMap,
+                ownedExhaustBrands = ownedBrands,
+                unlockedRarePartIds = unlockedRare,
+                equippedRarePartsByBike = equippedRare,
+                defeatedRivalIds = defeatedRivals,
+                permanentJockey = permJockey,
+                jockeyControlModeKey = json.optString("jockeyControlModeKey", JockeyControlMode.SELF.key),
+                selectedRentalJockeyId = json.optString("selectedRentalJockeyId", "rj_tengah"),
                 wins = json.optInt("wins", 0).coerceAtLeast(0),
                 losses = json.optInt("losses", 0).coerceAtLeast(0),
                 muted = json.optBoolean("muted", false),
@@ -488,6 +580,7 @@ class GameStorage(context: Context) {
                     put("rear", t.rearSprocket)
                     put("psi", t.tirePsi)
                     put("rpmLimit", t.targetRpmLimit)
+                    put("carbAfr", t.carbAfrSetting)
                 })
             }
         })
@@ -500,9 +593,44 @@ class GameStorage(context: Context) {
                     put("mirrors", c.showMirrors)
                     put("rim", c.rimOverride.key)
                     put("exhaust", c.exhaustOverride.key)
+                    if (c.customPaintHex != null) put("customPaintHex", c.customPaintHex)
+                    if (c.customRimColorHex != null) put("customRimColorHex", c.customRimColorHex)
+                    put("tireWidth", c.tireWidthStyle.key)
+                    put("exhaustBrand", c.exhaustBrand.key)
                 })
             }
         })
+
+        json.put("selectedTrackVenueKey", progress.selectedTrackVenueKey)
+        json.put("jockeyControlModeKey", progress.jockeyControlModeKey)
+        json.put("selectedRentalJockeyId", progress.selectedRentalJockeyId)
+        json.put("oilConditionByBike", JSONObject().apply {
+            progress.oilConditionByBike.forEach { (k, v) -> put(k, v) }
+        })
+        json.put("ownedExhaustBrands", JSONArray().apply {
+            progress.ownedExhaustBrands.forEach { put(it) }
+        })
+        json.put("unlockedRarePartIds", JSONArray().apply {
+            progress.unlockedRarePartIds.forEach { put(it) }
+        })
+        json.put("equippedRarePartsByBike", JSONObject().apply {
+            progress.equippedRarePartsByBike.forEach { (bikeId, set) ->
+                put(bikeId, JSONArray().apply { set.forEach { put(it) } })
+            }
+        })
+        json.put("defeatedRivalIds", JSONArray().apply {
+            progress.defeatedRivalIds.forEach { put(it) }
+        })
+        progress.permanentJockey?.let { pj ->
+            json.put("permanentJockey", JSONObject().apply {
+                put("id", pj.candidateId)
+                put("level", pj.level)
+                put("wins", pj.wins)
+                put("morale", pj.morale)
+                put("weightKg", pj.weightKg)
+                put("trainedBonus", pj.trainedBonus.toDouble())
+            })
+        }
 
         json.put("bestTimesByBikeAndDistance", JSONObject().apply {
             progress.bestTimesByBikeAndDistance.forEach { (k, v) -> put(k, v.toDouble()) }
