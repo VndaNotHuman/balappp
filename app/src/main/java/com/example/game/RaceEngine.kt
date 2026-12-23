@@ -18,7 +18,10 @@ import com.example.data.FuelType
 import com.example.data.GhostFrame
 import com.example.data.GhostRecording
 import com.example.data.JockeyControlMode
+import com.example.data.JockeyInstruction
 import com.example.data.JockeyProfile
+import com.example.data.MechanicDuelStyle
+import com.example.data.NpcJockeyPersonality
 import com.example.data.OilServiceHelper
 import com.example.data.RaceDistance
 import com.example.data.RaceMode
@@ -320,6 +323,12 @@ class RaceEngine(
         restorationStage: Int = 5,
         hasPillionPassenger: Boolean = false,
         policeChanceBoost: Float = 0f,
+        hasAntiOverheat: Boolean = false,
+        hasOilCooler: Boolean = false,
+        customOpponent: OpponentSetup? = null,
+        isSpectatorDuel: Boolean = false,
+        jockeyCanRun: Boolean = true,
+        jockeyRefusalReason: String? = null,
     ): RaceSnapshot {
         gasHeld = false
         geberHeld = false
@@ -340,17 +349,18 @@ class RaceEngine(
         replayFrames = mutableListOf()
 
         val isRelayRace2 = mode == RaceMode.TEAM_2V2_RELAY && (teamMatchState?.currentRaceIndex ?: 0) == 1
-        val allowsAiJockey = mode == RaceMode.QUICK_RACE || mode == RaceMode.OFFICIAL_DRAG || mode == RaceMode.TOURNAMENT
+        val allowsAiJockey = mode != RaceMode.ROOKIE_DEBUT && mode != RaceMode.JOCKEY_SPAR && !isRelayRace2
         val effectiveJockeyMode = when {
             isRelayRace2 -> JockeyControlMode.SELF
+            mode == RaceMode.MECHANIC_DUEL || mode == RaceMode.JOCKEY_DUEL -> JockeyControlMode.PERMANENT
             !allowsAiJockey -> JockeyControlMode.SELF
             jockeyControlMode == JockeyControlMode.RENTAL && rentalJockey != null -> JockeyControlMode.RENTAL
-            jockeyControlMode == JockeyControlMode.PERMANENT && permanentJockey != null -> JockeyControlMode.PERMANENT
+            jockeyControlMode == JockeyControlMode.PERMANENT && permanentJockey != null && jockeyCanRun -> JockeyControlMode.PERMANENT
             else -> JockeyControlMode.SELF
         }
         val activeRental = if (effectiveJockeyMode == JockeyControlMode.RENTAL) rentalJockey else null
         val activePerm = if (effectiveJockeyMode == JockeyControlMode.PERMANENT) permanentJockey else null
-        val isAiDriving = isRelayRace2 || effectiveJockeyMode != JockeyControlMode.SELF
+        val isAiDriving = isRelayRace2 || isSpectatorDuel || mode == RaceMode.MECHANIC_DUEL || mode == RaceMode.JOCKEY_DUEL || effectiveJockeyMode != JockeyControlMode.SELF
 
         // If Relay Race 2, AI teammate rides teammate's bike in player lane!
         val riderBike = if (isRelayRace2 && !teammateBikeId.isNullOrBlank()) BikeCatalog.byId(teammateBikeId) else playerBike
@@ -423,6 +433,7 @@ class RaceEngine(
         )
 
         val opponent = when {
+            customOpponent != null -> customOpponent
             mode == RaceMode.GHOST -> OpponentSetup(
                 rivalName = "Ghost Rekor",
                 rivalStyle = RivalStyle.BALANCED,
@@ -454,29 +465,42 @@ class RaceEngine(
             else -> createRandomOpponent(playerBike, playerUpgrades, distance)
         }
 
-        // Build extra visible racers for 2v2 4-Motor-Bareng!
-        val extraRacers = if (mode == RaceMode.TEAM_2V2 && teamMatchState != null) {
-            val mateSetup = createTeamOpponent(
-                rivalName = teamMatchState.teammateName,
-                bikeId = teamMatchState.teammateBikeId,
-                playerUpgrades = playerUpgrades,
-                distance = distance,
-                legIndex = 0,
-            ).copy(rivalName = teamMatchState.teammateName)
-            val enemy2Setup = createTeamOpponent(
-                rivalName = teamMatchState.enemy2Name,
-                bikeId = teamMatchState.enemy2BikeId,
-                playerUpgrades = playerUpgrades,
-                distance = distance,
-                legIndex = 1,
-            ).copy(rivalName = teamMatchState.enemy2Name)
-            nextExtraShiftRpms["mate"] = 0.78f
-            nextExtraShiftRpms["enemy2"] = 0.79f
-            listOf(
-                ExtraRacerRenderState("enemy2", teamMatchState.enemy2Name, false, enemy2Setup, laneFraction = 0.61f),
-                ExtraRacerRenderState("mate", teamMatchState.teammateName, true, mateSetup, laneFraction = 0.785f),
-            )
-        } else emptyList()
+        // Build extra visible racers for 2v2 4-Motor-Bareng & Fun FFA 4-motor pack!
+        val extraRacers = when {
+            mode == RaceMode.TEAM_2V2 && teamMatchState != null -> {
+                val mateSetup = createTeamOpponent(
+                    rivalName = teamMatchState.teammateName,
+                    bikeId = teamMatchState.teammateBikeId,
+                    playerUpgrades = playerUpgrades,
+                    distance = distance,
+                    legIndex = 0,
+                ).copy(rivalName = teamMatchState.teammateName)
+                val enemy2Setup = createTeamOpponent(
+                    rivalName = teamMatchState.enemy2Name,
+                    bikeId = teamMatchState.enemy2BikeId,
+                    playerUpgrades = playerUpgrades,
+                    distance = distance,
+                    legIndex = 1,
+                ).copy(rivalName = teamMatchState.enemy2Name)
+                nextExtraShiftRpms["mate"] = 0.78f
+                nextExtraShiftRpms["enemy2"] = 0.79f
+                listOf(
+                    ExtraRacerRenderState("enemy2", teamMatchState.enemy2Name, false, enemy2Setup, laneFraction = 0.61f),
+                    ExtraRacerRenderState("mate", teamMatchState.teammateName, true, mateSetup, laneFraction = 0.785f),
+                )
+            }
+            mode == RaceMode.FFA_CLASS -> {
+                val f2 = createFfaOpponent(playerUpgrades, distance)
+                val f3 = createFfaOpponent(playerUpgrades, distance)
+                nextExtraShiftRpms["ffa2"] = 0.77f
+                nextExtraShiftRpms["ffa3"] = 0.81f
+                listOf(
+                    ExtraRacerRenderState("ffa2", f2.rivalName.replace(" [FFA]", ""), false, f2, laneFraction = 0.61f),
+                    ExtraRacerRenderState("ffa3", f3.rivalName.replace(" [FFA]", ""), false, f3, laneFraction = 0.785f),
+                )
+            }
+            else -> emptyList()
+        }
 
         val rpmLimitBonus = ((playerStats.rpmLimit - 9000) / 6000f) * 0.055f
         val gearShiftBias = ((playerTuning.gearRatio - 1f) * 0.03f)
@@ -546,6 +570,11 @@ class RaceEngine(
             playerVisualUpgrades = playerVisuals,
             playerSpecLabel = riderUpgrades.displaySpecLabel(engBike),
             playerHeatLoad = baseHeat,
+            playerHasAntiOverheat = hasAntiOverheat,
+            playerHasOilCooler = hasOilCooler,
+            jockeyCanRun = jockeyCanRun,
+            jockeyRefusalReason = jockeyRefusalReason,
+            isSpectatorDuel = isSpectatorDuel,
             greenZoneLow = greenLow.coerceIn(0.50f, 0.78f),
             greenZoneHigh = greenHigh.coerceIn(0.80f, 0.95f),
         )
@@ -1116,6 +1145,34 @@ class RaceEngine(
                 )
                 pendingFinishHandled = true
                 wheelieHeld = false
+                replayFrames.add(
+                    ReplayFrame(
+                        t = nextRaceTime,
+                        playerDistM = updatedPlayer.distanceM,
+                        playerWheelie = 42f,
+                        playerSpeedKmh = updatedPlayer.speedKmh,
+                        playerRpm = updatedPlayer.rpmNormalized,
+                        playerGear = updatedPlayer.gear,
+                        playerFlame = false,
+                        playerNitro = false,
+                        oppDistM = current.opponent.distanceM,
+                        oppWheelie = current.opponent.wheelieAngleDeg,
+                        oppSpeedKmh = current.opponent.speedKmh,
+                        oppFlame = false,
+                        oppNitro = false,
+                        playerFlipped = true,
+                        extras = current.extraRacers.map {
+                            ExtraReplayFrame(it.id, it.state.distanceM, it.state.wheelieAngleDeg, it.state.speedKmh, it.state.exhaustFlameTimer > 0f, it.state.nitroActiveTimer > 0f, it.flipped)
+                        },
+                    )
+                )
+                val flipReplay = ReplayRecording(
+                    frames = replayFrames.toList(),
+                    durationSec = nextRaceTime.coerceAtLeast(0.5f),
+                    playerWon = false,
+                    marginSec = 0f,
+                    autoSlowFinish = false,
+                )
                 onRaceComplete(flipResult, current.playerBike, emptyList())
                 return current.copy(
                     phase = RacePhase.FLIPPED_CRASH,
@@ -1126,6 +1183,7 @@ class RaceEngine(
                     screenShake = 1.4f,
                     feedback = RaceFeedback("KEBALIK! WHEELIE KEBABLASAN!", FeedbackTone.BAD, 2.5f),
                     result = flipResult,
+                    replayRecording = flipReplay,
                 )
             }
         } else if (!wheelieHeld) {
@@ -1134,9 +1192,9 @@ class RaceEngine(
             if (updatedPlayer.wheelieAngleDeg < 4f) nextWheelieStyle = null
         }
 
-        // Check ENGINE BLOWN (OVERHEAT JEBOL!)
-        val heatRisk = (current.playerHeatLoad - current.playerStats.heatProtection).coerceAtLeast(0f)
-        if (updatedPlayer.engineTempC >= 126f && heatRisk > 0.12f && updatedPlayer.overheatTimer >= (2.1f - heatRisk * 1.4f).coerceAtLeast(0.55f)) {
+        // Check ENGINE BLOWN (OVERHEAT JEBOL!) - skipped when Part Anti Overheat is installed!
+        val heatRisk = if (current.playerHasAntiOverheat) 0f else (current.playerHeatLoad - current.playerStats.heatProtection).coerceAtLeast(0f)
+        if (!current.playerHasAntiOverheat && updatedPlayer.engineTempC >= 126f && heatRisk > 0.12f && updatedPlayer.overheatTimer >= (2.1f - heatRisk * 1.4f).coerceAtLeast(0.55f)) {
             soundEngine.playEngineBoom()
             val blowBurst = List(16) {
                 RaceParticle(
@@ -1216,7 +1274,7 @@ class RaceEngine(
             }
         } else emptyList()
 
-        // Sample Replay frame every 0.05s for smooth slow-motion playback
+        // Sample Replay frame every 0.05s for smooth slow-motion playback across ALL bikes
         replaySampleAccum += dt
         if (replaySampleAccum >= 0.05f || replayFrames.isEmpty()) {
             replaySampleAccum = 0f
@@ -1235,6 +1293,18 @@ class RaceEngine(
                     oppSpeedKmh = updatedOpponent.speedKmh,
                     oppFlame = updatedOpponent.exhaustFlameTimer > 0f,
                     oppNitro = updatedOpponent.nitroActiveTimer > 0f,
+                    playerFlipped = current.wheelieFlipped,
+                    extras = updatedExtras.map {
+                        ExtraReplayFrame(
+                            id = it.id,
+                            distM = it.state.distanceM,
+                            wheelie = it.state.wheelieAngleDeg,
+                            speedKmh = it.state.speedKmh,
+                            flame = it.state.exhaustFlameTimer > 0f,
+                            nitro = it.state.nitroActiveTimer > 0f,
+                            flipped = it.flipped,
+                        )
+                    },
                 )
             )
         }
@@ -1309,6 +1379,18 @@ class RaceEngine(
                     oppSpeedKmh = opponentWithFinish.speedKmh,
                     oppFlame = opponentWithFinish.exhaustFlameTimer > 0f,
                     oppNitro = opponentWithFinish.nitroActiveTimer > 0f,
+                    playerFlipped = current.wheelieFlipped,
+                    extras = updatedExtras.map {
+                        ExtraReplayFrame(
+                            id = it.id,
+                            distM = it.state.distanceM,
+                            wheelie = it.state.wheelieAngleDeg,
+                            speedKmh = it.state.speedKmh,
+                            flame = it.state.exhaustFlameTimer > 0f,
+                            nitro = it.state.nitroActiveTimer > 0f,
+                            flipped = it.flipped,
+                        )
+                    },
                 )
             )
             replayRec = ReplayRecording(
@@ -1462,6 +1544,8 @@ class RaceEngine(
             crowdCheerText = nextCheerText,
             screenShake = screenShake,
             cameraDistanceM = camDist,
+            cameraZoom = 1f,
+            instructionCooldownSec = max(0f, current.instructionCooldownSec - dt),
             feedback = feedback,
             particles = particles.takeLast(125),
             result = result,
@@ -1470,36 +1554,99 @@ class RaceEngine(
         )
     }
 
+    fun giveJockeyInstruction(current: RaceSnapshot, instruction: JockeyInstruction): RaceSnapshot {
+        if (!current.isAiDrivingPlayerBike || current.phase != RacePhase.RACING) return current
+        if (current.instructionCooldownSec > 0f) return current
+        val perm = current.activePermanentJockey
+        val morale = perm?.morale ?: 80
+        val obeyChance = (0.50f + morale * 0.0045f + (if (instruction == JockeyInstruction.MAIN_AMAN) 0.12f else 0f)).coerceIn(0.40f, 0.96f)
+        val obeyed = Random.nextFloat() < obeyChance
+        val comment = if (obeyed) {
+            when (instruction) {
+                JockeyInstruction.GEBER_AWAL -> "\"Siap bos, gua gas pol!\""
+                JockeyInstruction.SIMPAN_TENAGA -> "\"Oke, gua tahan buat ujung!\""
+                JockeyInstruction.JANGAN_WHEELIE -> "\"Siap, ban depan gua tempel aspal!\""
+                JockeyInstruction.PEPET_LAWAN -> "\"Gua pepet terus biar dia panik!\""
+                JockeyInstruction.MAIN_AMAN -> "\"Oke bos, suhu gua jaga adem!\""
+            }
+        } else {
+            "\"Bentar bos, gua ikut feeling gua aja dulu!\""
+        }
+        return current.copy(
+            jockeyInstruction = if (obeyed) instruction else current.jockeyInstruction,
+            instructionCooldownSec = 3.5f,
+            jockeyLiveComment = comment,
+            feedback = RaceFeedback(
+                if (obeyed) "INSTRUKSI: ${instruction.shortLabel}" else "JOKI NGEYEL! (Morale $morale%)",
+                if (obeyed) FeedbackTone.GOOD else FeedbackTone.WARN,
+                1.4f,
+            ),
+        )
+    }
+
     fun startReplay(current: RaceSnapshot): RaceSnapshot {
         val rec = current.replayRecording ?: return current
         if (rec.frames.size < 2) return current
-        val first = rec.frames.first()
-        return current.copy(
-            phase = RacePhase.REPLAY,
-            replayTimeSec = 0f,
-            replaySpeed = 0.5f,
-            replayPaused = false,
-            cameraDistanceM = first.playerDistM,
-            feedback = RaceFeedback(
-                if (rec.autoSlowFinish) "PHOTO FINISH! Δ ${"%.3f".format(rec.marginSec)} dtk" else "REPLAY SLOW MOTION",
-                FeedbackTone.NITRO,
-                2.0f,
+        return applyReplayAtTime(
+            current.copy(
+                phase = RacePhase.REPLAY,
+                replaySpeed = 0.5f,
+                replayPaused = false,
+                feedback = RaceFeedback(
+                    if (rec.autoSlowFinish) "PHOTO FINISH! Δ ${"%.3f".format(rec.marginSec)} dtk" else "REPLAY • GESER TIMELINE",
+                    FeedbackTone.NITRO,
+                    1.8f,
+                ),
             ),
+            rec,
+            targetT = 0f,
+            dt = 0f,
+            effSpeed = 0f,
+        )
+    }
+
+    fun restartReplay(current: RaceSnapshot): RaceSnapshot {
+        val rec = current.replayRecording ?: return current
+        return applyReplayAtTime(
+            current.copy(replayPaused = false, phase = RacePhase.REPLAY),
+            rec,
+            targetT = 0f,
+            dt = 0f,
+            effSpeed = 0f,
+        )
+    }
+
+    fun scrubReplay(current: RaceSnapshot, fraction: Float): RaceSnapshot {
+        val rec = current.replayRecording ?: return current
+        if (rec.frames.size < 2) return current
+        val targetT = (fraction.coerceIn(0f, 1f)) * rec.durationSec
+        return applyReplayAtTime(
+            current.copy(phase = RacePhase.REPLAY),
+            rec,
+            targetT = targetT,
+            dt = 0f,
+            effSpeed = 0f,
         )
     }
 
     fun setReplaySpeed(current: RaceSnapshot, speed: Float): RaceSnapshot =
         current.copy(replaySpeed = speed.coerceIn(0.25f, 1.5f))
 
-    fun toggleReplayPause(current: RaceSnapshot): RaceSnapshot =
-        current.copy(replayPaused = !current.replayPaused)
+    fun toggleReplayPause(current: RaceSnapshot): RaceSnapshot {
+        val rec = current.replayRecording ?: return current
+        return if (current.replayPaused && current.replayTimeSec >= rec.durationSec - 0.01f) {
+            restartReplay(current)
+        } else {
+            current.copy(replayPaused = !current.replayPaused)
+        }
+    }
 
     fun stopReplay(current: RaceSnapshot): RaceSnapshot =
-        current.copy(phase = RacePhase.FINISHED, replayPaused = false)
+        current.copy(phase = RacePhase.FINISHED, replayPaused = false, cameraZoom = 1f)
 
     private fun tickReplay(current: RaceSnapshot, dt: Float): RaceSnapshot {
-        val rec = current.replayRecording ?: return current.copy(phase = RacePhase.FINISHED)
-        if (rec.frames.size < 2) return current.copy(phase = RacePhase.FINISHED)
+        val rec = current.replayRecording ?: return current.copy(phase = RacePhase.FINISHED, cameraZoom = 1f)
+        if (rec.frames.size < 2) return current.copy(phase = RacePhase.FINISHED, cameraZoom = 1f)
 
         val autoSlowZone = rec.autoSlowFinish && current.replayTimeSec >= rec.durationSec - 0.85f
         val effSpeed = when {
@@ -1508,35 +1655,88 @@ class RaceEngine(
             else -> current.replaySpeed
         }
         val nextT = (current.replayTimeSec + dt * effSpeed).coerceIn(0f, rec.durationSec)
+        val pausedAtEnd = current.replayPaused || nextT >= rec.durationSec
+        val feedback = if (autoSlowZone) {
+            RaceFeedback("AUTO SLOW-MO! SELISIH ${"%.3f".format(rec.marginSec)} dtk", FeedbackTone.GOOD, 0.3f)
+        } else current.feedback?.let { if (it.ttl - dt > 0f) it.copy(ttl = it.ttl - dt) else null }
 
+        return applyReplayAtTime(
+            current.copy(replayPaused = pausedAtEnd, feedback = feedback),
+            rec,
+            targetT = nextT,
+            dt = dt,
+            effSpeed = effSpeed,
+        )
+    }
+
+    private fun applyReplayAtTime(
+        current: RaceSnapshot,
+        rec: ReplayRecording,
+        targetT: Float,
+        dt: Float,
+        effSpeed: Float,
+    ): RaceSnapshot {
         val frames = rec.frames
-        val idx = frames.indexOfFirst { it.t >= nextT }.coerceAtLeast(1)
+        val idx = frames.indexOfFirst { it.t >= targetT }.coerceAtLeast(1).coerceAtMost(frames.lastIndex)
         val a = frames[idx - 1]
         val b = frames[idx]
         val span = (b.t - a.t).coerceAtLeast(0.001f)
-        val frac = ((nextT - a.t) / span).coerceIn(0f, 1f)
+        val frac = ((targetT - a.t) / span).coerceIn(0f, 1f)
 
         val pDist = a.playerDistM + (b.playerDistM - a.playerDistM) * frac
         val pSpdKmh = a.playerSpeedKmh + (b.playerSpeedKmh - a.playerSpeedKmh) * frac
         val oDist = a.oppDistM + (b.oppDistM - a.oppDistM) * frac
         val oSpdKmh = a.oppSpeedKmh + (b.oppSpeedKmh - a.oppSpeedKmh) * frac
 
-        val feedback = if (autoSlowZone) {
-            RaceFeedback("AUTO SLOW-MO! SELISIH ${"%.3f".format(rec.marginSec)} dtk", FeedbackTone.GOOD, 0.3f)
-        } else current.feedback?.let { if (it.ttl - dt > 0f) it.copy(ttl = it.ttl - dt) else null }
+        val updatedExtras = current.extraRacers.map { extra ->
+            val ea = a.extras.firstOrNull { it.id == extra.id }
+            val eb = b.extras.firstOrNull { it.id == extra.id }
+            if (ea != null && eb != null) {
+                val ed = ea.distM + (eb.distM - ea.distM) * frac
+                val es = ea.speedKmh + (eb.speedKmh - ea.speedKmh) * frac
+                extra.copy(
+                    flipped = ea.flipped,
+                    state = extra.state.copy(
+                        distanceM = ed,
+                        speedMs = es / 3.6f,
+                        wheelieAngleDeg = ea.wheelie + (eb.wheelie - ea.wheelie) * frac,
+                        wheelAngleRad = if (dt > 0f) extra.state.wheelAngleRad + (es / 3.6f) * dt * effSpeed / 0.28f else ed / 0.28f,
+                        exhaustFlameTimer = if (ea.flame) 0.2f else 0f,
+                        nitroActiveTimer = if (ea.nitro) 0.2f else 0f,
+                    ),
+                )
+            } else extra
+        }
+
+        // Smart framing camera: keep ALL bikes (player, opp, extra 2v2/FFA) inside the viewport!
+        val allDists = buildList {
+            add(pDist)
+            add(oDist)
+            updatedExtras.forEach { add(it.state.distanceM) }
+        }
+        val minDist = allDists.minOrNull() ?: pDist
+        val maxDist = allDists.maxOrNull() ?: pDist
+        val midDist = (minDist + maxDist) * 0.5f
+        val gapM = (maxDist - minDist).coerceAtLeast(0f)
+        val zoom = when {
+            gapM <= 6f -> 1.0f
+            gapM <= 14f -> 1.0f - (gapM - 6f) * 0.042f
+            else -> (10.5f / gapM).coerceIn(0.36f, 0.72f)
+        }
 
         return current.copy(
-            replayTimeSec = nextT,
-            replayPaused = current.replayPaused || nextT >= rec.durationSec,
-            cameraDistanceM = pDist,
-            feedback = feedback,
+            replayTimeSec = targetT,
+            cameraDistanceM = midDist,
+            cameraZoom = zoom,
+            wheelieFlipped = a.playerFlipped,
+            extraRacers = updatedExtras,
             player = current.player.copy(
                 distanceM = pDist,
                 speedMs = pSpdKmh / 3.6f,
                 wheelieAngleDeg = a.playerWheelie + (b.playerWheelie - a.playerWheelie) * frac,
                 rpmNormalized = a.playerRpm + (b.playerRpm - a.playerRpm) * frac,
                 gear = a.playerGear,
-                wheelAngleRad = current.player.wheelAngleRad + (pSpdKmh / 3.6f) * dt * effSpeed / 0.28f,
+                wheelAngleRad = if (dt > 0f) current.player.wheelAngleRad + (pSpdKmh / 3.6f) * dt * effSpeed / 0.28f else pDist / 0.28f,
                 exhaustFlameTimer = if (a.playerFlame) 0.2f else 0f,
                 nitroActiveTimer = if (a.playerNitro) 0.2f else 0f,
             ),
@@ -1544,7 +1744,7 @@ class RaceEngine(
                 distanceM = oDist,
                 speedMs = oSpdKmh / 3.6f,
                 wheelieAngleDeg = a.oppWheelie + (b.oppWheelie - a.oppWheelie) * frac,
-                wheelAngleRad = current.opponent.wheelAngleRad + (oSpdKmh / 3.6f) * dt * effSpeed / 0.28f,
+                wheelAngleRad = if (dt > 0f) current.opponent.wheelAngleRad + (oSpdKmh / 3.6f) * dt * effSpeed / 0.28f else oDist / 0.28f,
                 exhaustFlameTimer = if (a.oppFlame) 0.2f else 0f,
                 nitroActiveTimer = if (a.oppNitro) 0.2f else 0f,
             ),
@@ -1733,19 +1933,28 @@ class RaceEngine(
         var wheelie = p.wheelieAngleDeg
         var overRev = p.overRevTimer
 
-        // Live Engine Temperature Model (bore up + fuel + carb AFR + oil + high RPM + sleep engine vs support parts + mechanic)
+        // Live Engine Temperature Model (Anti Overheat = safe up to 300C, Oil Cooler = ~38% slower heat rise)
         val highRpmExtra = if (rpm > 0.85f && stats.rpmLimit > 11500) 1.24f else 1.0f
         val heatExcess = (snapshot.playerHeatLoad - stats.heatProtection * 0.85f).coerceAtLeast(0.06f)
+        val oilCoolerMult = if (snapshot.playerHasOilCooler) 0.62f else 1.0f
         val heatRate = (if (gasHeld) 3.4f else -2.2f) *
             (0.65f + heatExcess * 2.15f) *
             highRpmExtra *
+            oilCoolerMult *
             (if (p.nitroActiveTimer > 0f) 1.48f else 1f) *
             (if (overRev > 0.1f) 1.4f else 1f) *
             (if (snapshot.weather == WeatherCondition.RAIN) 0.84f else 1f)
-        val newTemp = (p.engineTempC + heatRate * dt).coerceIn(72f, 145f)
-        val newOverheatTimer = if (newTemp >= 124f) p.overheatTimer + dt else max(0f, p.overheatTimer - dt * 0.7f)
-        if (newTemp >= 118f && p.engineTempC < 118f && feedback == null) {
-            feedback = RaceFeedback("SUHU TINGGI! AWAS OVERHEAT!", FeedbackTone.BAD, 1.3f)
+        val maxTempCap = if (snapshot.playerHasAntiOverheat) 300f else 145f
+        val newTemp = (p.engineTempC + heatRate * dt).coerceIn(72f, maxTempCap)
+        val newOverheatTimer = if (!snapshot.playerHasAntiOverheat && newTemp >= 124f) p.overheatTimer + dt else max(0f, p.overheatTimer - dt * 0.7f)
+        val overheatPowerMult = when {
+            snapshot.playerHasAntiOverheat -> 1.0f
+            newTemp >= 122f -> 0.80f
+            newTemp >= 112f -> 0.91f
+            else -> 1.0f
+        }
+        if (!snapshot.playerHasAntiOverheat && newTemp >= 118f && p.engineTempC < 118f && feedback == null) {
+            feedback = RaceFeedback("OVERHEAT! TENAGA DROP!", FeedbackTone.BAD, 1.3f)
         }
 
         // Carb/Injection sputtering when Basah!
@@ -1822,7 +2031,7 @@ class RaceEngine(
             if (clutchHeld) -max(0.8f, p.speedMs * 0.08f) else -max(1.8f, p.speedMs * 0.22f)
         }
 
-        val newSpeed = (p.speedMs + accel * dt).coerceIn(0f, topSpeedMs)
+        val newSpeed = (p.speedMs + accel * overheatPowerMult * dt).coerceIn(0f, topSpeedMs * overheatPowerMult)
         val newDist = p.distanceM + ((p.speedMs + newSpeed) * 0.5f) * dt
         val newMaxKmh = max(p.maxSpeedKmh, newSpeed * 3.6f)
         val newWheelAngle = p.wheelAngleRad + (newSpeed * dt / 0.28f)
@@ -1912,7 +2121,27 @@ class RaceEngine(
             baseAccel * holeShot * (1f + streak * 0.04f) * gearRatio * (0.47f + 0.55f * factor) * nitroMult * boostMult * launchMult
         }
 
-        val newSpeed = (p.speedMs + accel * dt).coerceIn(0f, topSpeedMs)
+        val instr = snapshot.jockeyInstruction
+        val instrEarlyMult = if (instr == JockeyInstruction.GEBER_AWAL && p.distanceM < snapshot.distance.meters * 0.45f) 1.065f else if (instr == JockeyInstruction.SIMPAN_TENAGA && p.distanceM < snapshot.distance.meters * 0.45f) 0.94f else 1.0f
+        val instrLateMult = if (instr == JockeyInstruction.SIMPAN_TENAGA && p.distanceM >= snapshot.distance.meters * 0.45f) 1.075f else if (instr == JockeyInstruction.PEPET_LAWAN) 1.03f else 1.0f
+        val instrHeatMult = when (instr) {
+            JockeyInstruction.MAIN_AMAN -> 0.72f
+            JockeyInstruction.SIMPAN_TENAGA -> 0.84f
+            JockeyInstruction.GEBER_AWAL -> 1.24f
+            else -> 1.0f
+        }
+        val oilCoolMult = if (snapshot.playerHasOilCooler) 0.62f else 1.0f
+        val nextAiTemp = (p.engineTempC + dt * 2.4f * instrHeatMult * oilCoolMult * (if (nitroActive > 0f) 1.35f else 1f)).coerceIn(72f, if (snapshot.playerHasAntiOverheat) 300f else 142f)
+        val aiOverheatMult = when {
+            snapshot.playerHasAntiOverheat -> 1.0f
+            nextAiTemp >= 122f -> 0.82f
+            nextAiTemp >= 112f -> 0.92f
+            else -> 1.0f
+        }
+        if (instr == JockeyInstruction.JANGAN_WHEELIE) {
+            wheelie = max(0f, wheelie - dt * 32f)
+        }
+        val newSpeed = (p.speedMs + accel * instrEarlyMult * instrLateMult * aiOverheatMult * dt).coerceIn(0f, topSpeedMs * aiOverheatMult)
         val newDist = p.distanceM + ((p.speedMs + newSpeed) * 0.5f) * dt
         return p.copy(
             distanceM = newDist,
@@ -1927,7 +2156,7 @@ class RaceEngine(
             boostTimer = boostTimer,
             perfectShiftStreak = streak,
             maxSpeedKmh = max(p.maxSpeedKmh, newSpeed * 3.6f),
-            engineTempC = (p.engineTempC + dt * 2.2f).coerceIn(72f, 120f),
+            engineTempC = nextAiTemp,
         ) to fb
     }
 
@@ -1960,8 +2189,41 @@ class RaceEngine(
         val venueFactor = 0.96f + venue.gripMult * 0.04f
         val isManual = setup.bike.transmission.isManual
         val manualTopEnd = if (isManual) 1.04f + streak * 0.012f else 1.0f
-        val topSpeedMs = (setup.stats.topSpeedKmh / 3.6f) * setup.skillMultiplier * manualTopEnd * (if (nitroActive > 0f) 1.18f else 1.0f)
-        val baseAccel = (4.25f + setup.stats.accelRating * 2.82f) * setup.skillMultiplier * rainFactor * venueFactor
+
+        // NPC jockey personality & rival mechanic tuning style effects!
+        val progress = (o.distanceM / distance.meters).coerceIn(0f, 1f)
+        val personalityMult = when (setup.npcPersonality) {
+            NpcJockeyPersonality.GALAK_START -> if (progress < 0.45f) 1.07f else 0.96f
+            NpcJockeyPersonality.SABAR_AKHIR -> if (progress < 0.45f) 0.94f else 1.08f
+            NpcJockeyPersonality.GAMPANG_PANIK -> if (progress > 0.55f && sin(raceTime * 11f) > 0.65f) 0.90f else 1.02f
+            NpcJockeyPersonality.STABIL -> 1.02f
+            null -> 1.0f
+        }
+        val mechStyleMult = when (setup.rivalMechanicStyle) {
+            MechanicDuelStyle.AGRESIF_AWAL -> if (progress < 0.48f) 1.09f else 0.93f
+            MechanicDuelStyle.TOP_SPEED -> if (progress < 0.40f) 0.93f else 1.08f
+            MechanicDuelStyle.DINGIN_AMAN -> 0.99f
+            MechanicDuelStyle.SEIMBANG -> 1.01f
+            null -> 1.0f
+        }
+        val mechHeatRate = when (setup.rivalMechanicStyle) {
+            MechanicDuelStyle.AGRESIF_AWAL -> 1.48f
+            MechanicDuelStyle.DINGIN_AMAN -> 0.65f
+            else -> 1.0f
+        }
+        val oppCoolMult = if (setup.hasOilCooler) 0.62f else 1.0f
+        val oppHeatBase = (0.7f + setup.upgrades.engineSpecTier * 0.34f) * mechHeatRate * oppCoolMult
+        val oppMaxTemp = if (setup.hasAntiOverheat) 300f else 140f
+        val nextOppTemp = (o.engineTempC + dt * 2.5f * oppHeatBase * (if (nitroActive > 0f) 1.38f else 1f)).coerceIn(72f, oppMaxTemp)
+        val oppOverheatMult = when {
+            setup.hasAntiOverheat -> 1.0f
+            nextOppTemp >= 122f -> 0.80f
+            nextOppTemp >= 112f -> 0.91f
+            else -> 1.0f
+        }
+
+        val topSpeedMs = (setup.stats.topSpeedKmh / 3.6f) * setup.skillMultiplier * manualTopEnd * (if (nitroActive > 0f) 1.18f else 1.0f) * oppOverheatMult
+        val baseAccel = (4.25f + setup.stats.accelRating * 2.82f) * setup.skillMultiplier * rainFactor * venueFactor * personalityMult * mechStyleMult
         val nitroMult = if (nitroActive > 0f) 1.46f else 1.0f
         val boostMult = if (boostTimer > 0f) 1.28f else 1.0f
         val launchMult = (1f + setup.launchBonus).coerceIn(0.88f, 1.26f)
@@ -1989,7 +2251,7 @@ class RaceEngine(
             baseAccel * holeShot * (1f + streak * 0.038f) * gearRatio * (0.47f + 0.55f * factor) * nitroMult * boostMult * launchMult
         }
 
-        val newSpeed = (o.speedMs + accel * dt).coerceIn(0f, topSpeedMs)
+        val newSpeed = (o.speedMs + accel * oppOverheatMult * dt).coerceIn(0f, topSpeedMs)
         val newDist = o.distanceM + ((o.speedMs + newSpeed) * 0.5f) * dt
         return o.copy(
             distanceM = newDist,
@@ -2004,6 +2266,7 @@ class RaceEngine(
             boostTimer = boostTimer,
             perfectShiftStreak = streak,
             maxSpeedKmh = max(o.maxSpeedKmh, newSpeed * 3.6f),
+            engineTempC = nextOppTemp,
         )
     }
 

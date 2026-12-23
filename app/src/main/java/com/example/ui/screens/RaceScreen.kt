@@ -52,6 +52,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -85,6 +87,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.BikeCatalog
+import com.example.data.JockeyControlMode
+import com.example.data.JockeyInstruction
 import com.example.data.RaceDistance
 import com.example.data.RaceMode
 import com.example.data.RarePartCatalog
@@ -144,6 +148,10 @@ fun RaceScreen(
     onRaceAgain: () -> Unit,
     onBackToGarage: () -> Unit,
     onToggleMute: () -> Unit,
+    onRestartReplay: () -> Unit = {},
+    onScrubReplay: (Float) -> Unit = {},
+    onGiveJockeyInstruction: (JockeyInstruction) -> Unit = {},
+    onSelectDriverMode: (JockeyControlMode) -> Unit = {},
 ) {
     var showPinkSlipConfirm by remember { mutableStateOf(false) }
     BackHandler {
@@ -690,7 +698,7 @@ fun RaceScreen(
                 }
             }
 
-            // ── REPLAY SLOW-MOTION OVERLAY & CONTROLS ──
+            // ── REPLAY SLIM BOTTOM CONTROL BAR (does NOT cover road/bikes!) ──
             val replayRec = snapshot.replayRecording
             if (isReplay && replayRec != null) {
                 if (replayRec.autoSlowFinish) {
@@ -699,15 +707,15 @@ fun RaceScreen(
                         shape = RoundedCornerShape(99.dp),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 56.dp)
+                            .padding(top = 52.dp)
                             .border(1.5.dp, CoinGold, RoundedCornerShape(99.dp)),
                     ) {
                         Text(
-                            text = "PHOTO FINISH! Selisih %.3f dtk".format(replayRec.marginSec),
-                            fontSize = 11.5.sp,
+                            text = "PHOTO FINISH! Δ %.3f dtk".format(replayRec.marginSec),
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             color = CoinGold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         )
                     }
                 }
@@ -717,113 +725,98 @@ fun RaceScreen(
                 } else 0f
 
                 Surface(
-                    color = Color(0xE80B101D),
-                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xDD0B101D),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth(0.94f)
-                        .border(1.5.dp, NitroCyan.copy(alpha = 0.7f), RoundedCornerShape(16.dp)),
+                        .fillMaxWidth(0.98f)
+                        .height(54.dp)
+                        .border(1.2.dp, NitroCyan.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // Sleek timeline progress bar
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        IconButton(
+                            onClick = onToggleReplayPause,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(NitroCyan)
+                                .testTag("replay_pause_button"),
                         ) {
-                            Text(
-                                text = "%.2fs".format(snapshot.replayTimeSec.coerceAtLeast(0f)),
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = NitroCyan,
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(Color(0xFF1E293B)),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(progress)
-                                        .height(7.dp)
-                                        .background(NitroCyan),
-                                )
-                            }
-                            Text(
-                                text = "%.2fs".format(replayRec.durationSec.coerceAtLeast(0f)),
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = TextSecondary,
+                            Icon(
+                                imageVector = if (snapshot.replayPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = if (snapshot.replayPaused) "Lanjut" else "Jeda",
+                                tint = Color(0xFF001C26),
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        IconButton(
+                            onClick = onRestartReplay,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF182235))
+                                .testTag("replay_restart_button"),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                IconButton(
-                                    onClick = onToggleReplayPause,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(NitroCyan)
-                                        .testTag("replay_pause_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (snapshot.replayPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                        contentDescription = if (snapshot.replayPaused) "Lanjut" else "Jeda",
-                                        tint = Color(0xFF001C26),
-                                    )
-                                }
+                            Icon(
+                                imageVector = Icons.Default.Replay,
+                                contentDescription = "Ulang",
+                                tint = SodiumAmber,
+                            )
+                        }
 
-                                val speeds = listOf(0.35f to "0.35×", 0.5f to "0.5×", 1f to "1×")
-                                speeds.forEach { (spd, label) ->
-                                    val active = abs(snapshot.replaySpeed - spd) < 0.05f
-                                    Surface(
-                                        color = if (active) SodiumAmber else Color(0xFF182235),
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier
-                                            .height(36.dp)
-                                            .border(1.dp, if (active) SodiumAmber else NightBorder, RoundedCornerShape(8.dp))
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { onSetReplaySpeed(spd) }
-                                            .testTag("replay_speed_$label"),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Black,
-                                                color = if (active) Color(0xFF1A1000) else Color.White,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        Text(
+                            text = "%.1fs".format(snapshot.replayTimeSec.coerceAtLeast(0f)),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = NitroCyan,
+                        )
+                        Slider(
+                            value = progress,
+                            onValueChange = { onScrubReplay(it) },
+                            modifier = Modifier.weight(1f).testTag("replay_scrubber"),
+                            colors = SliderDefaults.colors(
+                                thumbColor = NitroCyan,
+                                activeTrackColor = NitroCyan,
+                                inactiveTrackColor = Color(0xFF1E293B),
+                            ),
+                        )
+                        Text(
+                            text = "%.1fs".format(replayRec.durationSec.coerceAtLeast(0f)),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = TextSecondary,
+                        )
 
-                            Button(
-                                onClick = onCloseReplay,
+                        listOf(0.35f to "0.35×", 0.5f to "0.5×", 1f to "1×").forEach { (spd, label) ->
+                            val active = abs(snapshot.replaySpeed - spd) < 0.05f
+                            Surface(
+                                color = if (active) SodiumAmber else Color(0xFF182235),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
-                                    .height(40.dp)
-                                    .testTag("replay_close_button"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = RedlineCrimson,
-                                    contentColor = Color.White,
-                                ),
-                                shape = RoundedCornerShape(10.dp),
+                                    .height(36.dp)
+                                    .border(1.dp, if (active) SodiumAmber else NightBorder, RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSetReplaySpeed(spd) }
+                                    .testTag("replay_speed_$label"),
                             ) {
-                                Text("TUTUP", fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                    Text(label, fontSize = 10.sp, fontWeight = FontWeight.Black, color = if (active) Color(0xFF1A1000) else Color.White)
+                                }
                             }
+                        }
+
+                        Button(
+                            onClick = onCloseReplay,
+                            modifier = Modifier.height(38.dp).testTag("replay_close_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = RedlineCrimson, contentColor = Color.White),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                        ) {
+                            Text("TUTUP", fontWeight = FontWeight.Black, fontSize = 10.sp)
                         }
                     }
                 }
@@ -959,6 +952,51 @@ fun RaceScreen(
                                         else -> TextSecondary.copy(alpha = 0.4f)
                                     },
                                 )
+                            }
+                        }
+                    }
+
+                    // Live tactical instructions when AI Jockey drives!
+                    if (isRacing && snapshot.isAiDrivingPlayerBike && snapshot.mode != RaceMode.ROOKIE_DEBUT) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            snapshot.jockeyLiveComment?.let { cmt ->
+                                Text(
+                                    text = cmt,
+                                    color = TachGreen,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(Color(0xCC090D16), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val cdReady = snapshot.instructionCooldownSec <= 0f
+                                JockeyInstruction.entries.forEach { instr ->
+                                    val selected = snapshot.jockeyInstruction == instr
+                                    Surface(
+                                        color = if (selected) NitroCyan else if (cdReady) Color(0xDD111A2C) else Color(0x88111A2C),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .border(1.dp, if (selected) Color.White else if (cdReady) NitroCyan else NightBorder, RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(enabled = cdReady) { onGiveJockeyInstruction(instr) }
+                                            .testTag("jockey_instr_${instr.key}"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                            Text(
+                                                text = instr.shortLabel,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = if (selected) Color(0xFF001C26) else if (cdReady) Color.White else TextSecondary,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1184,6 +1222,12 @@ fun RaceScreen(
                                 RaceMode.WEEKEND_EVENT -> "EVENT MALAM MINGGU"
                                 RaceMode.CITY_DUEL -> "TANTANG JALANAN"
                                 RaceMode.TOURING_KING -> "RAJA KOTA"
+                                RaceMode.RIVAL_WORKSHOP_DUEL -> "DUEL BENGKEL RIVAL"
+                                RaceMode.MECHANIC_DUEL -> "DUEL MEKANIK"
+                                RaceMode.JOCKEY_DUEL -> "DUEL JOKI 1v1"
+                                RaceMode.ROOKIE_DEBUT -> "DEBUT ANAK BARU"
+                                RaceMode.DIRECT_NPC_DUEL -> "TANTANG LANGSUNG"
+                                RaceMode.JOCKEY_SPAR -> "SPARRING JOKI"
                             }
                             Surface(
                                 color = NitroCyan.copy(alpha = 0.2f),
@@ -1576,16 +1620,72 @@ fun RaceScreen(
                             }
                         }
 
-                        // Engine heat risk warning for bore-up bikes on long distance
-                        if (snapshot.playerHeatLoad > 0.72f) {
+                        // Engine heat risk warning (or Anti Overheat badge!)
+                        if (snapshot.playerHasAntiOverheat) {
                             Spacer(Modifier.height(5.dp))
                             Text(
-                                text = "⚠ Mesin rawan overheat! Tambah Radiator / Oli Racing / Kruk As di Bengkel.",
+                                text = "🛡 Anti Overheat AKTIF — aman gaspol sampai 300°C!",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TachGreen,
+                                textAlign = TextAlign.Center,
+                            )
+                        } else if (snapshot.playerHeatLoad > 0.72f) {
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                text = "⚠ Mesin rawan overheat! Tambah Radiator / Oil Cooler / Anti Overheat.",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = RedlineCrimson,
                                 textAlign = TextAlign.Center,
                             )
+                        }
+
+                        // Pre-race Driver Toggle on ALL modes (Kamu vs Joki Permanen)
+                        if (snapshot.mode != RaceMode.ROOKIE_DEBUT && snapshot.mode != RaceMode.JOCKEY_SPAR && !snapshot.isSpectatorDuel) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val selfSelected = snapshot.jockeyControlMode == JockeyControlMode.SELF
+                                val permSelected = snapshot.jockeyControlMode == JockeyControlMode.PERMANENT
+                                Surface(
+                                    color = if (selfSelected) SodiumAmber else Color(0xFF162033),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onSelectDriverMode(JockeyControlMode.SELF) }
+                                        .testTag("driver_mode_self"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                        Text("Kamu", fontSize = 11.sp, fontWeight = FontWeight.Black, color = if (selfSelected) Color(0xFF1A1000) else Color.White)
+                                    }
+                                }
+                                Surface(
+                                    color = if (permSelected) NitroCyan else Color(0xFF162033),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onSelectDriverMode(JockeyControlMode.PERMANENT) }
+                                        .testTag("driver_mode_jockey"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                        Text("Joki Permanen", fontSize = 11.sp, fontWeight = FontWeight.Black, color = if (permSelected) Color(0xFF001C26) else Color.White)
+                                    }
+                                }
+                            }
+                            if (!snapshot.jockeyCanRun && snapshot.jockeyRefusalReason != null) {
+                                Text(
+                                    text = snapshot.jockeyRefusalReason,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SodiumAmber,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(10.dp))

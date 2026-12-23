@@ -107,6 +107,17 @@ data class SavedProgress(
     val restorationStageByBike: Map<String, Int> = emptyMap(),
     val basecamp: BasecampState = BasecampState(),
     val touring: TouringState = TouringState(),
+    // ── Fifth Big Update: 10 new features + Replay/Heat/Jockey ──
+    val rivalWorkshop: RivalWorkshopState = RivalWorkshopState(),
+    val rarePartTips: RarePartTipsState = RarePartTipsState(),
+    val nightMarket: NightMarketState = NightMarketState(),
+    val rookie: RookieState = RookieState(),
+    val jockeyBusiness: JockeyBusinessState = JockeyBusinessState(),
+    val mechanicDuel: MechanicDuelState = MechanicDuelState(),
+    val jockeyDuel: JockeyDuelState = JockeyDuelState(),
+    val directRecords: Map<String, DirectChallengeRecord> = emptyMap(),
+    val jockeyRaceStreak: Int = 0,
+    val jockeyUnusedStreak: Int = 0,
     val wins: Int = 0,
     val losses: Int = 0,
     val muted: Boolean = false,
@@ -152,7 +163,13 @@ data class SavedProgress(
         activeSponsorContract?.def?.stickerText ?: ""
 
     fun isBikeLockedByJockey(bikeId: String): Boolean =
-        livingJockey.assignedPlayerBikeId == bikeId || bikeId in livingJockey.ownedBikeIds
+        livingJockey.assignedPlayerBikeId == bikeId || bikeId in livingJockey.ownedBikeIds || rookie.loanedBikeId == bikeId
+
+    fun hasAntiOverheat(bikeId: String): Boolean =
+        "rare_anti_overheat" in (equippedRarePartsByBike[bikeId].orEmpty()) && "rare_anti_overheat" in unlockedRarePartIds
+
+    fun hasOilCooler(bikeId: String): Boolean =
+        "rare_oil_cooler" in (equippedRarePartsByBike[bikeId].orEmpty()) && "rare_oil_cooler" in unlockedRarePartIds
 
     fun swappedEngineIdOf(bikeId: String): String? =
         swappedEngineByBike[bikeId]?.takeIf { it.isNotBlank() && it != bikeId }
@@ -633,6 +650,149 @@ class GameStorage(context: Context) {
                 TouringState(obj.optString("city", "kota_awal"), ul, dk, obj.optInt("fuel", 100).coerceIn(0, 100), null, 0f, obj.optString("msg", ""))
             } ?: TouringState()
 
+            val rwState = json.optJSONObject("rivalWorkshop")?.let { o ->
+                val bad = o.optJSONObject("badOffer")?.let { b ->
+                    RivalBadPartOffer(b.optString("id"), b.optString("title"), b.optInt("price", 150), b.optInt("stock", 5), b.optDouble("risk", 0.72).toFloat())
+                }
+                RivalWorkshopState(
+                    ownerName = o.optString("owner", "Koh Anton Arogan"),
+                    workshopName = o.optString("name", "Bengkel Bintang Kilat"),
+                    playerReputation = o.optInt("pRep", 55).coerceIn(0, 100),
+                    rivalReputation = o.optInt("rRep", 62).coerceIn(0, 100),
+                    playerClosedRacesLeft = o.optInt("pClosed", 0),
+                    rivalClosedRacesLeft = o.optInt("rClosed", 0),
+                    badPartStock = o.optInt("badStock", 0),
+                    pendingBadOffer = bad,
+                    lastGossip = o.optString("gossip", ""),
+                    duelCooldownRaces = o.optInt("cd", 1),
+                    playerWinsVsRival = o.optInt("pw", 0),
+                    rivalWinsVsPlayer = o.optInt("rw", 0),
+                )
+            } ?: RivalWorkshopState()
+
+            val tipsState = json.optJSONObject("rarePartTips")?.let { o ->
+                val list = mutableListOf<RarePartTip>()
+                o.optJSONArray("tips")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val t = arr.getJSONObject(i)
+                        val src = RarePartTipSource.entries.firstOrNull { it.name == t.optString("src") } ?: RarePartTipSource.WARKOP
+                        list.add(
+                            RarePartTip(
+                                id = t.optString("id"),
+                                source = src,
+                                cityId = t.optString("city", "kota_sebelah"),
+                                targetName = t.optString("target", "Part Langka"),
+                                rarePartId = t.optString("rpId").takeIf { it.isNotBlank() },
+                                junkerBikeId = t.optString("jkId").takeIf { it.isNotBlank() },
+                                tipPrice = t.optInt("price", 400),
+                                reliabilityPercent = t.optInt("rel", 60),
+                                isReal = t.optBoolean("real", true),
+                                bought = t.optBoolean("bought", false),
+                                racesLeft = t.optInt("left", 3),
+                                jockeyWantsIt = t.optBoolean("jw", false),
+                            )
+                        )
+                    }
+                }
+                RarePartTipsState(list, o.optString("msg", ""), o.optInt("found", 0), o.optInt("zonk", 0))
+            } ?: RarePartTipsState(activeTips = listOf(RarePartTipCatalog.generateTip(RarePartTipSource.WARKOP, "satria_fu")))
+
+            val nmState = json.optJSONObject("nightMarket")?.let { o ->
+                val gear = mutableSetOf<String>()
+                o.optJSONArray("gear")?.let { arr -> for (i in 0 until arr.length()) gear.add(arr.getString(i)) }
+                NightMarketState(
+                    spotIndex = o.optInt("spot", 0),
+                    daysUntilMove = o.optInt("move", 3),
+                    isNight = o.optBoolean("night", true),
+                    rivalStallPriceCut = o.optDouble("cut", 0.78).toFloat(),
+                    jockeyAskedSnack = o.optBoolean("snack", false),
+                    lastMiniGameResult = o.optString("mini", ""),
+                    unlockedGearIds = gear,
+                )
+            } ?: NightMarketState()
+
+            val rookieState = json.optJSONObject("rookie")?.let { o ->
+                RookieState(
+                    active = o.optBoolean("active", true),
+                    name = o.optString("name", "Rafa Kecil"),
+                    trait = o.optString("trait", "Gugup di start tapi tekun belajar"),
+                    bikeId = o.optString("bike", "vega_r"),
+                    dreamBikeId = o.optString("dream", "satria_fu"),
+                    level = o.optInt("lvl", 1),
+                    xp = o.optInt("xp", 0),
+                    morale = o.optInt("morale", 70),
+                    loyalty = o.optInt("loyalty", 60),
+                    stageStep = o.optInt("stage", 0),
+                    loanedBikeId = o.optString("loan").takeIf { it.isNotBlank() },
+                    neglectedRaces = o.optInt("neglect", 0),
+                    workingAtWorkshop = o.optBoolean("ws", false),
+                    workingAtJockeyBiz = o.optBoolean("jbiz", false),
+                    jockeyJealousy = o.optInt("jealous", 35),
+                    lastNote = o.optString("note", "Bang, ajarin gua balap dong!"),
+                )
+            } ?: RookieState()
+
+            val jBizState = json.optJSONObject("jockeyBusiness")?.let { o ->
+                val type = JockeyBusinessType.entries.firstOrNull { it.key == o.optString("type", "none") } ?: JockeyBusinessType.NONE
+                val status = JockeyBusinessStatus.entries.firstOrNull { it.key == o.optString("status", "sepi") } ?: JockeyBusinessStatus.SEPI
+                JockeyBusinessState(
+                    type = type,
+                    businessName = o.optString("name", ""),
+                    cityId = o.optString("city", "kota_awal"),
+                    capitalCoins = o.optInt("cap", 0),
+                    playerInvestedCoins = o.optInt("inv", 0),
+                    lastCycleProfit = o.optInt("profit", 0),
+                    totalPlayerSharePaid = o.optInt("share", 0),
+                    status = status,
+                    cyclesRun = o.optInt("cycles", 0),
+                    busyRefusingRide = o.optBoolean("busy", false),
+                    hiredRookie = o.optBoolean("rookie", false),
+                )
+            } ?: JockeyBusinessState()
+
+            val mdState = json.optJSONObject("mechanicDuel")?.let { o ->
+                val style = MechanicDuelStyle.entries.firstOrNull { it.key == o.optString("style", "aggro") } ?: MechanicDuelStyle.AGRESIF_AWAL
+                MechanicDuelState(
+                    activeOfferPending = o.optBoolean("pending", false),
+                    wagerCoins = o.optInt("wager", 1200),
+                    rivalStyle = style,
+                    bikeId = o.optString("bike", "jupiter_z"),
+                    budgetCoins = o.optInt("budget", 1800),
+                    wins = o.optInt("wins", 0),
+                    losses = o.optInt("losses", 0),
+                    declineStreak = o.optInt("declines", 0),
+                    lastResultNote = o.optString("last", ""),
+                    lastJockeyComment = o.optString("jComment", ""),
+                    cooldownRaces = o.optInt("cd", 2),
+                )
+            } ?: MechanicDuelState()
+
+            val jdState = json.optJSONObject("jockeyDuel")?.let { o ->
+                val pers = NpcJockeyPersonality.entries.firstOrNull { it.key == o.optString("pers", "galak") } ?: NpcJockeyPersonality.GALAK_START
+                JockeyDuelState(
+                    pendingChallenge = o.optBoolean("pending", false),
+                    opponentName = o.optString("opp", "Diki Bintang"),
+                    opponentBikeId = o.optString("bike", "satria_fu"),
+                    opponentPersonality = pers,
+                    wagerCoins = o.optInt("wager", 900),
+                    wins = o.optInt("wins", 0),
+                    losses = o.optInt("losses", 0),
+                    lastOpponentName = o.optString("lastOpp", "Belum ada"),
+                    injuredRacesLeft = o.optInt("inj", 0),
+                    rematchRequested = o.optBoolean("rematch", false),
+                    triggerSource = o.optString("src", "Bengkel Rival"),
+                    cooldownRaces = o.optInt("cd", 2),
+                )
+            } ?: JockeyDuelState()
+
+            val directRecMap = mutableMapOf<String, DirectChallengeRecord>()
+            json.optJSONObject("directRecords")?.let { o ->
+                for (k in o.keys()) {
+                    val r = o.optJSONObject(k) ?: continue
+                    directRecMap[k] = DirectChallengeRecord(r.optInt("w", 0), r.optInt("l", 0))
+                }
+            }
+
             SavedProgress(
                 coins = json.optInt("coins", 1500).coerceAtLeast(0),
                 ownedBikeIds = owned,
@@ -688,6 +848,16 @@ class GameStorage(context: Context) {
                 restorationStageByBike = restMap,
                 basecamp = bcState,
                 touring = tourState,
+                rivalWorkshop = rwState,
+                rarePartTips = tipsState,
+                nightMarket = nmState,
+                rookie = rookieState,
+                jockeyBusiness = jBizState,
+                mechanicDuel = mdState,
+                jockeyDuel = jdState,
+                directRecords = directRecMap,
+                jockeyRaceStreak = json.optInt("jockeyRaceStreak", 0),
+                jockeyUnusedStreak = json.optInt("jockeyUnusedStreak", 0),
                 wins = json.optInt("wins", 0).coerceAtLeast(0),
                 losses = json.optInt("losses", 0).coerceAtLeast(0),
                 muted = json.optBoolean("muted", false),
@@ -993,6 +1163,78 @@ class GameStorage(context: Context) {
             put("fuel", progress.touring.fuelPercent)
             put("msg", progress.touring.eventMessage)
         })
+
+        // Save 10 new rivalry/world/event features
+        json.put("rivalWorkshop", JSONObject().apply {
+            val rw = progress.rivalWorkshop
+            put("owner", rw.ownerName); put("name", rw.workshopName)
+            put("pRep", rw.playerReputation); put("rRep", rw.rivalReputation)
+            put("pClosed", rw.playerClosedRacesLeft); put("rClosed", rw.rivalClosedRacesLeft)
+            put("badStock", rw.badPartStock); put("gossip", rw.lastGossip)
+            put("cd", rw.duelCooldownRaces); put("pw", rw.playerWinsVsRival); put("rw", rw.rivalWinsVsPlayer)
+            rw.pendingBadOffer?.let { b ->
+                put("badOffer", JSONObject().apply {
+                    put("id", b.id); put("title", b.title); put("price", b.price); put("stock", b.stockGain); put("risk", b.defectRisk.toDouble())
+                })
+            }
+        })
+        json.put("rarePartTips", JSONObject().apply {
+            val rt = progress.rarePartTips
+            put("msg", rt.lastMessage); put("found", rt.foundCount); put("zonk", rt.zonkCount)
+            put("tips", JSONArray().apply {
+                rt.activeTips.forEach { t ->
+                    put(JSONObject().apply {
+                        put("id", t.id); put("src", t.source.name); put("city", t.cityId); put("target", t.targetName)
+                        if (t.rarePartId != null) put("rpId", t.rarePartId)
+                        if (t.junkerBikeId != null) put("jkId", t.junkerBikeId)
+                        put("price", t.tipPrice); put("rel", t.reliabilityPercent); put("real", t.isReal)
+                        put("bought", t.bought); put("left", t.racesLeft); put("jw", t.jockeyWantsIt)
+                    })
+                }
+            })
+        })
+        json.put("nightMarket", JSONObject().apply {
+            val nm = progress.nightMarket
+            put("spot", nm.spotIndex); put("move", nm.daysUntilMove); put("night", nm.isNight)
+            put("cut", nm.rivalStallPriceCut.toDouble()); put("snack", nm.jockeyAskedSnack); put("mini", nm.lastMiniGameResult)
+            put("gear", JSONArray().apply { nm.unlockedGearIds.forEach { put(it) } })
+        })
+        json.put("rookie", JSONObject().apply {
+            val rk = progress.rookie
+            put("active", rk.active); put("name", rk.name); put("trait", rk.trait)
+            put("bike", rk.bikeId); put("dream", rk.dreamBikeId); put("lvl", rk.level); put("xp", rk.xp)
+            put("morale", rk.morale); put("loyalty", rk.loyalty); put("stage", rk.stageStep)
+            if (rk.loanedBikeId != null) put("loan", rk.loanedBikeId)
+            put("neglect", rk.neglectedRaces); put("ws", rk.workingAtWorkshop); put("jbiz", rk.workingAtJockeyBiz)
+            put("jealous", rk.jockeyJealousy); put("note", rk.lastNote)
+        })
+        json.put("jockeyBusiness", JSONObject().apply {
+            val jb = progress.jockeyBusiness
+            put("type", jb.type.key); put("name", jb.businessName); put("city", jb.cityId)
+            put("cap", jb.capitalCoins); put("inv", jb.playerInvestedCoins); put("profit", jb.lastCycleProfit)
+            put("share", jb.totalPlayerSharePaid); put("status", jb.status.key); put("cycles", jb.cyclesRun)
+            put("busy", jb.busyRefusingRide); put("rookie", jb.hiredRookie)
+        })
+        json.put("mechanicDuel", JSONObject().apply {
+            val md = progress.mechanicDuel
+            put("pending", md.activeOfferPending); put("wager", md.wagerCoins); put("style", md.rivalStyle.key)
+            put("bike", md.bikeId); put("budget", md.budgetCoins); put("wins", md.wins); put("losses", md.losses)
+            put("declines", md.declineStreak); put("last", md.lastResultNote); put("jComment", md.lastJockeyComment); put("cd", md.cooldownRaces)
+        })
+        json.put("jockeyDuel", JSONObject().apply {
+            val jd = progress.jockeyDuel
+            put("pending", jd.pendingChallenge); put("opp", jd.opponentName); put("bike", jd.opponentBikeId)
+            put("pers", jd.opponentPersonality.key); put("wager", jd.wagerCoins); put("wins", jd.wins); put("losses", jd.losses)
+            put("lastOpp", jd.lastOpponentName); put("inj", jd.injuredRacesLeft); put("rematch", jd.rematchRequested)
+            put("src", jd.triggerSource); put("cd", jd.cooldownRaces)
+        })
+        json.put("directRecords", JSONObject().apply {
+            progress.directRecords.forEach { (k, v) ->
+                put(k, JSONObject().apply { put("w", v.wins); put("l", v.losses) })
+            }
+        })
+        json.put("jockeyRaceStreak", progress.jockeyRaceStreak)
+        json.put("jockeyUnusedStreak", progress.jockeyUnusedStreak)
 
         prefs.edit().putString(KEY_SAVE, json.toString()).apply()
     }

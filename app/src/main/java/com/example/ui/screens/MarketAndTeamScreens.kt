@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.data.JockeyBusinessType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -277,6 +278,10 @@ fun TeamAndMissionsScreen(
     onRespondJockeyRequest: (String) -> Unit = {},
     onSetJockeyRideMode: (JockeyRideMode) -> Unit = {},
     onSuggestJockeyTune: (Int, Int) -> Unit = { _, _ -> },
+    onOpenJockeyBusiness: (JockeyBusinessType) -> Unit = {},
+    onInvestJockeyBusiness: () -> Unit = {},
+    onToggleRookieAtBiz: () -> Unit = {},
+    onStartJockeyDuel: () -> Unit = {},
     onClearNotice: () -> Unit,
 ) {
     BackHandler { onBack() }
@@ -408,6 +413,21 @@ fun TeamAndMissionsScreen(
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    item {
+                        JockeyBusinessCard(
+                            biz = uiState.progress.jockeyBusiness,
+                            jockeyWallet = uiState.progress.livingJockey.walletCoins,
+                            onOpen = onOpenJockeyBusiness,
+                            onInvest = onInvestJockeyBusiness,
+                            onToggleRookie = onToggleRookieAtBiz,
+                        )
+                    }
+                    item {
+                        JockeyDuelCard(
+                            jd = uiState.progress.jockeyDuel,
+                            onStartDuel = onStartJockeyDuel,
+                        )
+                    }
                     items(JockeyCatalog.all, key = { it.id }) { j ->
                         val owned = j.id in uiState.progress.ownedJockeyIds
                         val active = uiState.progress.selectedJockeyId == j.id

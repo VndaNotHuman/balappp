@@ -39,6 +39,14 @@ fun OwnedWorkshopScreen(
     onUpgradeWorkshop: () -> Unit,
     onHireStaff: (String) -> Unit,
     onToggleJockeyHelp: () -> Unit,
+    onAcceptBadOffer: () -> Unit = {},
+    onRejectBadOffer: () -> Unit = {},
+    onStartRivalDuel: () -> Unit = {},
+    onChangeOilCheap: () -> Unit = {},
+    onChangeOilRival: () -> Unit = {},
+    onOpenMechanicDuel: () -> Unit = {},
+    onOpenRareTips: () -> Unit = {},
+    onOpenNightMarket: () -> Unit = {},
 ) {
     BackHandler { onBack() }
     val ow = state.progress.ownedWorkshop
@@ -66,6 +74,29 @@ fun OwnedWorkshopScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+            item {
+                RivalWorkshopCard(
+                    rw = state.progress.rivalWorkshop,
+                    onAcceptBadOffer = onAcceptBadOffer,
+                    onRejectBadOffer = onRejectBadOffer,
+                    onStartDecisiveRace = onStartRivalDuel,
+                    onChangeOilCheap = onChangeOilCheap,
+                    onChangeOilRival = onChangeOilRival,
+                )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOpenMechanicDuel, modifier = Modifier.weight(1f).height(48.dp).testTag("ow_mech_duel_btn")) {
+                        Text("Duel Mekanik", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = onOpenRareTips, modifier = Modifier.weight(1f).height(48.dp).testTag("ow_rare_tips_btn")) {
+                        Text("Peta Part Langka", fontSize = 10.sp, color = CoinGold)
+                    }
+                    OutlinedButton(onClick = onOpenNightMarket, modifier = Modifier.weight(1f).height(48.dp).testTag("ow_night_market_btn")) {
+                        Text("Pasar Malam", fontSize = 10.sp, color = NitroCyan)
                     }
                 }
             }

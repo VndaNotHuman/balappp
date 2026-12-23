@@ -45,6 +45,9 @@ fun CityRoamScreen(
     onChallengeNpc: (CityNpcRider) -> Unit,
     onToggleJockeyRide: (JockeyRideMode) -> Unit,
     onQuickBuyOil: () -> Unit,
+    onOpenNightMarket: () -> Unit = {},
+    onOpenRareTips: () -> Unit = {},
+    onChallengeSpecialNpc: (DirectChallengeCatalog.SpecialNpc) -> Unit = {},
 ) {
     BackHandler { onBack() }
     val city = state.progress.touring.currentCity
@@ -130,6 +133,23 @@ fun CityRoamScreen(
                     drawCircle(RedlineCrimson, radius = 8.5f, center = Offset(npc.x * sx, npc.y * sy))
                 }
 
+                // Draw Pasar Malam colorful blinking marker (ONLY AT NIGHT!)
+                val nm = state.progress.nightMarket
+                if (nm.isNight) {
+                    val mx = nm.spot.x * sx
+                    val my = nm.spot.y * sy
+                    drawCircle(CoinGold.copy(alpha = 0.30f), radius = 38f, center = Offset(mx, my))
+                    drawCircle(NitroCyan, radius = 14f, center = Offset(mx, my), style = Stroke(3.5f))
+                    drawCircle(CoinGold, radius = 7f, center = Offset(mx, my))
+                }
+
+                // Draw Special NPC challengers (Mekanik Rival & Joki NPC)
+                DirectChallengeCatalog.specialNpcs.forEach { sp ->
+                    val col = if (sp.isRivalMechanic) SodiumAmber else NitroCyan
+                    drawCircle(col.copy(alpha = 0.28f), radius = 20f, center = Offset(sp.x * sx, sp.y * sy))
+                    drawCircle(col, radius = 8f, center = Offset(sp.x * sx, sp.y * sy))
+                }
+
                 // Companion jockey bike behind player if OWN_BIKE
                 if (permJ != null && lj.rideMode == JockeyRideMode.OWN_BIKE) {
                     val jBike = BikeCatalog.byId(lj.bestBikeId("beat_karbu") ?: "beat_karbu")
@@ -211,6 +231,40 @@ fun CityRoamScreen(
                         Text(npc.name, color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
                     }
                 }
+                val nmLabel = state.progress.nightMarket
+                if (nmLabel.isNight) {
+                    Surface(
+                        color = Color(0xEE2B1650),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.5.dp, CoinGold),
+                        modifier = Modifier
+                            .offset(
+                                x = (mw * (nmLabel.spot.x / CityMapCatalog.mapWidth) - 44.dp).coerceIn(4.dp, mw - 104.dp),
+                                y = (mh * (nmLabel.spot.y / CityMapCatalog.mapHeight) - 38.dp).coerceIn(4.dp, mh - 30.dp),
+                            )
+                            .clickable { onOpenNightMarket() }
+                            .testTag("roam_night_market_marker"),
+                    ) {
+                        Text("PASAR MALAM", color = CoinGold, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+                    }
+                }
+                DirectChallengeCatalog.specialNpcs.forEach { sp ->
+                    val col = if (sp.isRivalMechanic) SodiumAmber else NitroCyan
+                    Surface(
+                        color = NightSurface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, col),
+                        modifier = Modifier
+                            .offset(
+                                x = (mw * (sp.x / CityMapCatalog.mapWidth) - 42.dp).coerceIn(4.dp, mw - 98.dp),
+                                y = (mh * (sp.y / CityMapCatalog.mapHeight) + 12.dp).coerceIn(4.dp, mh - 28.dp),
+                            )
+                            .clickable { onChallengeSpecialNpc(sp) }
+                            .testTag("roam_special_${sp.id}"),
+                    ) {
+                        Text(sp.name.take(12), color = col, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                    }
+                }
             }
 
             // Jockey chatter pill
@@ -229,6 +283,25 @@ fun CityRoamScreen(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
+            }
+
+            // Top-right quick access for Pasar Malam & Peta Part Langka
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Button(
+                    onClick = onOpenRareTips,
+                    colors = ButtonDefaults.buttonColors(containerColor = SodiumAmber, contentColor = NightBg),
+                    modifier = Modifier.height(48.dp).testTag("roam_rare_tips_btn"),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                ) { Text("Peta Part", fontSize = 10.sp, fontWeight = FontWeight.Black) }
+                Button(
+                    onClick = onOpenNightMarket,
+                    colors = ButtonDefaults.buttonColors(containerColor = if (state.progress.nightMarket.isNight) CoinGold else NightSurfaceElevated, contentColor = if (state.progress.nightMarket.isNight) NightBg else TextSecondary),
+                    modifier = Modifier.height(48.dp).testTag("roam_night_market_btn"),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                ) { Text(if (state.progress.nightMarket.isNight) "Pasar Malam" else "Tutup", fontSize = 10.sp, fontWeight = FontWeight.Black) }
             }
 
             // Bottom contextual action + toggle jockey
@@ -438,6 +511,10 @@ fun BasecampScreen(
     onCustomize: (Long, String) -> Unit,
     onOpenCityRoam: () -> Unit,
     onOpenTeam: () -> Unit,
+    onTrainRookie: () -> Unit = {},
+    onToggleLoanRookie: (String) -> Unit = {},
+    onStartRookieDebut: () -> Unit = {},
+    onStartJockeySpar: () -> Unit = {},
 ) {
     BackHandler { onBack() }
     val bc = state.progress.basecamp
@@ -581,6 +658,16 @@ fun BasecampScreen(
                             ) { Text("SIMPAN BANNER", fontWeight = FontWeight.Black) }
                         }
                     }
+                }
+                item {
+                    RookieBasecampPanel(
+                        rookie = state.progress.rookie,
+                        ownedBikeIds = state.progress.ownedBikeIds,
+                        onTrain = onTrainRookie,
+                        onToggleLoan = onToggleLoanRookie,
+                        onStartDebut = onStartRookieDebut,
+                        onStartSpar = onStartJockeySpar,
+                    )
                 }
             }
         }

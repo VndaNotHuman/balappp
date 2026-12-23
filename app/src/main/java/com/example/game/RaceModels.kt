@@ -12,7 +12,10 @@ import com.example.data.ExhaustBrand
 import com.example.data.FuelType
 import com.example.data.GhostRecording
 import com.example.data.JockeyControlMode
+import com.example.data.JockeyInstruction
 import com.example.data.JockeyProfile
+import com.example.data.MechanicDuelStyle
+import com.example.data.NpcJockeyPersonality
 import com.example.data.RaceDistance
 import com.example.data.RaceMode
 import com.example.data.RentalJockeyDef
@@ -45,6 +48,17 @@ data class ExtraRacerRenderState(
     val setup: OpponentSetup,
     val state: RacerState = RacerState(),
     val laneFraction: Float = 0.62f,
+    val flipped: Boolean = false,
+)
+
+data class ExtraReplayFrame(
+    val id: String,
+    val distM: Float,
+    val wheelie: Float,
+    val speedKmh: Float,
+    val flame: Boolean,
+    val nitro: Boolean,
+    val flipped: Boolean = false,
 )
 
 data class ReplayFrame(
@@ -61,6 +75,9 @@ data class ReplayFrame(
     val oppSpeedKmh: Float,
     val oppFlame: Boolean,
     val oppNitro: Boolean,
+    val playerFlipped: Boolean = false,
+    val oppFlipped: Boolean = false,
+    val extras: List<ExtraReplayFrame> = emptyList(),
 )
 
 data class ReplayRecording(
@@ -147,6 +164,10 @@ data class OpponentSetup(
     val rewardCoinsWin: Int,
     val rewardCoinsLose: Int,
     val isGhost: Boolean = false,
+    val hasAntiOverheat: Boolean = false,
+    val hasOilCooler: Boolean = false,
+    val npcPersonality: NpcJockeyPersonality? = null,
+    val rivalMechanicStyle: MechanicDuelStyle? = null,
 ) {
     val specLabel: String
         get() = if (isGhost) "BAYANGAN REKOR" else upgrades.displaySpecLabel(bike)
@@ -273,6 +294,15 @@ data class RaceSnapshot(
     val launchControlResult: String? = null,
     val screenShake: Float = 0f,
     val cameraDistanceM: Float = 0f,
+    val cameraZoom: Float = 1f,
+    val playerHasAntiOverheat: Boolean = false,
+    val playerHasOilCooler: Boolean = false,
+    val jockeyCanRun: Boolean = true,
+    val jockeyRefusalReason: String? = null,
+    val jockeyInstruction: JockeyInstruction? = null,
+    val instructionCooldownSec: Float = 0f,
+    val jockeyLiveComment: String? = null,
+    val isSpectatorDuel: Boolean = false,
     val feedback: RaceFeedback? = null,
     val particles: List<RaceParticle> = emptyList(),
     val policeChase: PoliceChaseState? = null,

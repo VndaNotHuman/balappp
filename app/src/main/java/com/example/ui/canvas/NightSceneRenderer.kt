@@ -46,11 +46,12 @@ private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 fun DrawScope.drawRaceWorld(snapshot: RaceSnapshot) {
     val w = size.width
     val h = size.height
-    val pixelsPerMeter = (w / 13.5f).coerceIn(48f, 110f)
-    val bikeScale = (h / 390f).coerceIn(0.85f, 1.65f)
+    val zoom = if (snapshot.phase == RacePhase.REPLAY) snapshot.cameraZoom.coerceIn(0.36f, 1.05f) else 1f
+    val pixelsPerMeter = (w / 13.5f).coerceIn(48f, 110f) * zoom
+    val bikeScale = (h / 390f).coerceIn(0.85f, 1.65f) * (0.52f + 0.48f * zoom)
 
-    // Camera anchor places player bike around 26% from left edge
-    val playerAnchorX = w * 0.27f
+    // Camera anchor centers racers during replay, places player around 27% from left while racing
+    val playerAnchorX = if (snapshot.phase == RacePhase.REPLAY) w * 0.50f else w * 0.27f
     val camMeters = snapshot.cameraDistanceM
 
     // Subtle screen shake

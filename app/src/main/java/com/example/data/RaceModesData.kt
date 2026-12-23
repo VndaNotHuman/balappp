@@ -15,6 +15,12 @@ enum class RaceMode(val key: String, val label: String, val allowPoliceChase: Bo
     WEEKEND_EVENT("weekend", "Malam Minggu", allowPoliceChase = true),
     CITY_DUEL("city_duel", "Tantang Jalanan", allowPoliceChase = true),
     TOURING_KING("touring_king", "Raja Kota", allowPoliceChase = false),
+    RIVAL_WORKSHOP_DUEL("rival_ws_duel", "Duel Bengkel Rival", allowPoliceChase = false),
+    MECHANIC_DUEL("mech_duel", "Duel Mekanik", allowPoliceChase = false),
+    JOCKEY_DUEL("jockey_duel", "Duel Joki", allowPoliceChase = false),
+    ROOKIE_DEBUT("rookie_debut", "Debut Anak Baru", allowPoliceChase = false),
+    DIRECT_NPC_DUEL("direct_npc", "Balap Langsung", allowPoliceChase = true),
+    JOCKEY_SPAR("jockey_spar", "Latihan vs Joki", allowPoliceChase = false),
 }
 
 data class TeamRaceLegSummary(

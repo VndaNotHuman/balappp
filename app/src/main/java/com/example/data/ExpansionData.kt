@@ -147,6 +147,8 @@ enum class RarePartSlot(val label: String) {
     NOKEN_AS("Noken As"),
     KRUK_AS("Kruk As"),
     CVT_GEAR("CVT / Gear"),
+    ANTI_OVERHEAT("Anti Overheat"),
+    OIL_COOLER("Oil Cooler"),
 }
 
 data class RarePartDef(
@@ -169,6 +171,8 @@ object RarePartCatalog {
         RarePartDef("rare_noken_factory", "Noken As Factory", RarePartSlot.NOKEN_AS, 7.5f, 0.16f, 2.9f, 0.04f, 0, "Menang Turnamen"),
         RarePartDef("rare_kruk_billet", "Kruk As Billet CNC", RarePartSlot.KRUK_AS, 6.8f, 0.18f, 3.1f, 0.18f, 0, "Kalahkan Bos Rival"),
         RarePartDef("rare_cvt_carbon", "Set Transmisi Carbon", RarePartSlot.CVT_GEAR, 7.8f, 0.24f, 2.5f, 0.05f, 0, "Misi Harian / Turnamen"),
+        RarePartDef("rare_anti_overheat", "Part Anti Overheat", RarePartSlot.ANTI_OVERHEAT, 1.5f, 0.04f, 0.8f, 1.25f, 0, "Peta Part Langka / Pasar Malam / Turnamen"),
+        RarePartDef("rare_oil_cooler", "Oil Cooler Racing", RarePartSlot.OIL_COOLER, 1.0f, 0.02f, 0.5f, 0.52f, 0, "Peta Part Langka / Pasar Malam / Turnamen"),
     )
 
     fun byId(id: String): RarePartDef? = all.firstOrNull { it.id == id }

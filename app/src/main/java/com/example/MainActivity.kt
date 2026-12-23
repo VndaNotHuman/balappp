@@ -23,11 +23,14 @@ import com.example.ui.screens.FrameModScreen
 import com.example.ui.screens.GarageScreen
 import com.example.ui.screens.LeagueSeasonScreen
 import com.example.ui.screens.MainMenuScreen
+import com.example.ui.screens.MechanicDuelSetupScreen
+import com.example.ui.screens.NightMarketScreen
 import com.example.ui.screens.OwnedWorkshopScreen
 import com.example.ui.screens.PartsMarketScreen
 import com.example.ui.screens.PhotoModeScreen
 import com.example.ui.screens.PlayHubScreen
 import com.example.ui.screens.RaceScreen
+import com.example.ui.screens.RarePartTipsScreen
 import com.example.ui.screens.RestorationScreen
 import com.example.ui.screens.SponsorContractScreen
 import com.example.ui.screens.StoryModeScreen
@@ -190,6 +193,10 @@ class MainActivity : ComponentActivity() {
                         onRespondJockeyRequest = viewModel::respondJockeyRequest,
                         onSetJockeyRideMode = viewModel::setJockeyRideMode,
                         onSuggestJockeyTune = viewModel::suggestJockeyTune,
+                        onOpenJockeyBusiness = viewModel::openJockeyBusiness,
+                        onInvestJockeyBusiness = { viewModel.investInJockeyBusiness(500) },
+                        onToggleRookieAtBiz = viewModel::toggleRookieAtJockeyBusiness,
+                        onStartJockeyDuel = viewModel::startJockeyDuelRace,
                         onClearNotice = viewModel::clearNotice,
                     )
 
@@ -214,6 +221,9 @@ class MainActivity : ComponentActivity() {
                         onChallengeNpc = viewModel::startCityNpcDuel,
                         onToggleJockeyRide = viewModel::setJockeyRideMode,
                         onQuickBuyOil = { viewModel.performOilAndService(uiState.selectedBike.id) },
+                        onOpenNightMarket = viewModel::openNightMarket,
+                        onOpenRareTips = viewModel::openRareTips,
+                        onChallengeSpecialNpc = viewModel::challengeSpecialNpc,
                     )
 
                     AppScreen.OWNED_WORKSHOP -> OwnedWorkshopScreen(
@@ -224,6 +234,14 @@ class MainActivity : ComponentActivity() {
                         onUpgradeWorkshop = viewModel::upgradeOwnedWorkshop,
                         onHireStaff = viewModel::hireWorkshopStaff,
                         onToggleJockeyHelp = viewModel::toggleJockeyHelpWorkshop,
+                        onAcceptBadOffer = viewModel::buyRivalBadPartOffer,
+                        onRejectBadOffer = viewModel::rejectRivalBadPartOffer,
+                        onStartRivalDuel = viewModel::startRivalWorkshopDuel,
+                        onChangeOilCheap = { viewModel.changeOilAtWorkshop(uiState.selectedBike.id, false) },
+                        onChangeOilRival = { viewModel.changeOilAtWorkshop(uiState.selectedBike.id, true) },
+                        onOpenMechanicDuel = viewModel::openMechanicDuelSetup,
+                        onOpenRareTips = viewModel::openRareTips,
+                        onOpenNightMarket = viewModel::openNightMarket,
                     )
 
                     AppScreen.LEAGUE -> LeagueSeasonScreen(
@@ -253,6 +271,10 @@ class MainActivity : ComponentActivity() {
                         onCustomize = viewModel::customizeBasecamp,
                         onOpenCityRoam = viewModel::openCityRoam,
                         onOpenTeam = viewModel::openTeam,
+                        onTrainRookie = viewModel::advanceRookieTraining,
+                        onToggleLoanRookie = viewModel::toggleLoanBikeToRookie,
+                        onStartRookieDebut = viewModel::startRookieDebutRace,
+                        onStartJockeySpar = { viewModel.startJockeySpar(true) },
                     )
 
                     AppScreen.TOURING -> TouringHubScreen(
@@ -302,6 +324,34 @@ class MainActivity : ComponentActivity() {
                         onAdvanceStage = viewModel::advanceRestoration,
                     )
 
+                    AppScreen.NIGHT_MARKET -> NightMarketScreen(
+                        state = uiState,
+                        onBack = viewModel::openCityRoam,
+                        onToggleDayNight = viewModel::toggleDayNight,
+                        onBuyItem = viewModel::buyNightMarketItem,
+                        onBuyRarePart = viewModel::buyNightMarketRarePart,
+                        onPlayMiniGame = viewModel::playNightMarketMiniGame,
+                    )
+
+                    AppScreen.RARE_TIPS -> RarePartTipsScreen(
+                        state = uiState,
+                        onBack = viewModel::openCityRoam,
+                        onBuyTip = viewModel::buyRarePartTip,
+                        onClaimTip = viewModel::claimRarePartTip,
+                        onRefreshWarkop = viewModel::refreshWarkopGossip,
+                        onGoTouring = viewModel::openTouring,
+                    )
+
+                    AppScreen.MECHANIC_DUEL_SETUP -> MechanicDuelSetupScreen(
+                        state = uiState,
+                        onBack = viewModel::openOwnedWorkshop,
+                        onStartDuel = viewModel::startMechanicDuelRace,
+                        onDecline = {
+                            viewModel.declineMechanicDuel()
+                            viewModel.openOwnedWorkshop()
+                        },
+                    )
+
                     AppScreen.RACE -> RaceScreen(
                         snapshot = raceSnapshot,
                         playerCoins = uiState.progress.coins,
@@ -333,6 +383,10 @@ class MainActivity : ComponentActivity() {
                         onSetReplaySpeed = viewModel::setReplaySpeed,
                         onToggleReplayPause = viewModel::toggleReplayPause,
                         onCloseReplay = viewModel::closeReplay,
+                        onRestartReplay = viewModel::restartReplay,
+                        onScrubReplay = viewModel::scrubReplay,
+                        onGiveJockeyInstruction = viewModel::giveJockeyInstruction,
+                        onSelectDriverMode = viewModel::setRaceDriverMode,
                         onRaceAgain = viewModel::raceAgainFromCurrentSnapshot,
                         onBackToGarage = {
                             viewModel.onRaceScreenActive(false)
